@@ -622,7 +622,8 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
   }
 
   // HTML → PDF is URL/HTML based — never gate behind a file dropzone.
-  if (toolId === "htmlToPdf" && jobProcessor.step !== "done" && jobProcessor.step !== "failed") {
+  // (done/failed already returned above; step is narrowed to in-progress states.)
+  if (toolId === "htmlToPdf") {
     return (
       <div className="mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-center px-4 py-10 animate-fade-in-up">
         <div className="mb-6 text-center">
