@@ -621,6 +621,78 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
     );
   }
 
+  // HTML → PDF is URL/HTML based — never gate behind a file dropzone.
+  if (toolId === "htmlToPdf" && jobProcessor.step !== "done" && jobProcessor.step !== "failed") {
+    return (
+      <div className="mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-center px-4 py-10 animate-fade-in-up">
+        <div className="mb-6 text-center">
+          <div className={cn("mb-4 inline-flex h-14 w-14 items-center justify-center rounded-2xl", tool.accent)}>
+            <Icon className={cn("h-7 w-7", tool.accentText)} />
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">{tool.name}</h1>
+          <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{tool.desc}</p>
+          <p className="mt-3 text-xs font-medium text-muted-foreground/80">
+            Paste a page link or HTML to get started
+          </p>
+        </div>
+
+        <div className="w-full rounded-2xl border border-border bg-card p-5 shadow-sm">
+          <HtmlToPdfSettings
+            url={htmlUrl}
+            html={htmlContent}
+            format={htmlFormat}
+            landscape={htmlLandscape}
+            onUrlChange={setHtmlUrl}
+            onHtmlChange={setHtmlContent}
+            onFormatChange={setHtmlFormat}
+            onLandscapeChange={setHtmlLandscape}
+            disabled={isProcessing}
+          />
+
+          {isProcessing && (
+            <div className="mt-4 space-y-2">
+              <ProcessingStepper currentStep={currentStep} toolLabel={flowCopy.stepLabel} />
+              {jobProcessor.progress > 0 && (
+                <div className="flex flex-col gap-1">
+                  <Progress value={jobProcessor.progress} />
+                  <span className="text-right text-[11px] font-medium tabular-nums text-muted-foreground">
+                    {jobProcessor.progress}%
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={handleProcess}
+            disabled={isProcessing || (!htmlUrl.trim() && !htmlContent.trim())}
+            className={cn(
+              "mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-full text-sm font-bold shadow-sm transition-all active:scale-[0.98]",
+              "bg-emerald-600 text-white hover:bg-emerald-700",
+              "disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100"
+            )}
+          >
+            {isProcessing ? (
+              flowCopy.working
+            ) : (
+              <>
+                {flowCopy.cta}
+                <ChevronRight className="h-4 w-4" />
+              </>
+            )}
+          </button>
+        </div>
+
+        <AuthModal
+          isOpen={authModalOpen}
+          onClose={() => setAuthModalOpen(false)}
+          onSuccess={handleAuthSuccess}
+        />
+      </div>
+    );
+  }
+
   if (fileUpload.files.length === 0 && !isProcessing) {
     return (
       <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center px-4 py-10 animate-fade-in-up">
@@ -631,7 +703,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
           <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">{tool.name}</h1>
           <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{tool.desc}</p>
           <p className="mt-3 text-xs font-medium text-muted-foreground/80">
-            Select PDF files to get started
+            Select {tool.accept === ".pdf" || !tool.accept ? "PDF" : "your"} files to get started
           </p>
         </div>
         <FileDropzone
