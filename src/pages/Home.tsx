@@ -46,7 +46,7 @@ import { FaqSection } from "@/components/common/FaqSection";
 const FAQS = [
   {
     q: "What document solutions does Vigodesk offer?",
-    a: "Vigodesk offers a complete, browser-first document platform. It brings together 25+ PDF productivity tools (converting, merging, splitting, compressing, and OCR), legally binding eSignatures with audit trails, AES-256 password security, and generative AI for instant document summaries and Q&A.",
+    a: "Vigodesk offers a complete, browser-first document platform. It brings together PDF productivity tools (converting, merging, splitting, compressing, OCR, unlock, page numbers, and more), legally binding eSignatures with audit trails, AES-256 password security, and generative AI for instant document summaries and Q&A.",
   },
   {
     q: "What are the main features of Vigodesk PDF?",
@@ -301,7 +301,7 @@ export const Home: React.FC = () => {
               Every document capability you need, in one platform
             </h2>
             <p className="mt-4 text-base font-normal leading-relaxed text-slate-600 sm:text-lg dark:text-slate-300">
-              Vigodesk brings PDF editing, eSign, redaction, and intelligent automation together in one platform, so you spend less time managing tools and more time getting work done.
+              Vigodesk brings PDF editing, eSign, conversion, redaction, forms, and intelligent automation together in one platform, so you spend less time managing tools and more time getting work done.
             </p>
           </div>
 
@@ -410,9 +410,148 @@ export const Home: React.FC = () => {
         </div>
       </section>
 
+      {/* ── Tools (target for #tools CTAs) ─────────────────────────────────── */}
+      <section
+        id="tools"
+        className="relative w-full scroll-mt-20 border-t border-slate-200/70 bg-white py-20 sm:py-28 dark:border-border/60 dark:bg-background"
+      >
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-slate-50/80 to-transparent dark:from-muted/20"
+        />
+        <div className="relative mx-auto max-w-[1400px] px-4 sm:px-6 lg:px-10">
+          <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+            <div className="max-w-2xl">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-blue-600">
+                Toolkit
+              </p>
+              <h2 className="font-heading text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl dark:text-white">
+                Every PDF tool you need
+              </h2>
+              <p className="mt-3 text-base leading-relaxed text-slate-500 sm:text-lg dark:text-slate-300">
+                Merge, compress, convert, protect, and more — pick a tool and start in seconds.
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              className="h-10 w-fit cursor-pointer rounded-full border-slate-200 bg-white px-5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              onClick={() => navigate("/workspace")}
+              onMouseEnter={warmNav("/workspace")}
+              onFocus={warmNav("/workspace")}
+            >
+              Open all tools
+              <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+            </Button>
+          </div>
 
+          <div className="mt-8 flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {HOME_CATEGORIES.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setToolCategory(cat)}
+                className={cn(
+                  "shrink-0 cursor-pointer rounded-full px-4 py-2 text-xs font-semibold transition-all",
+                  toolCategory === cat
+                    ? "bg-slate-900 text-white shadow-md shadow-slate-900/15"
+                    : "border border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 hover:bg-white"
+                )}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
 
+          <motion.div
+            className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+            initial="hidden"
+            whileInView="visible"
+            viewport={{ once: true, margin: "-40px" }}
+            variants={{
+              hidden: {},
+              visible: { transition: { staggerChildren: 0.045 } },
+            }}
+          >
+            {filteredTools.map((tool) => {
+              const Icon = tool.icon;
+              const ai = isAiTool(tool.id);
+              const featured = tool.id === "esign";
 
+              return (
+                <motion.div
+                  key={tool.id}
+                  variants={{
+                    hidden: { opacity: 0, y: 18 },
+                    visible: {
+                      opacity: 1,
+                      y: 0,
+                      transition: { duration: 0.45, ease },
+                    },
+                  }}
+                >
+                  <Link
+                    to={getToolRoute(tool)}
+                    onMouseEnter={() => prefetchRoute(getToolRoute(tool))}
+                    onFocus={() => prefetchRoute(getToolRoute(tool))}
+                    className={cn(
+                      "group relative flex h-full flex-col overflow-hidden rounded-2xl border p-5 transition-all duration-300",
+                      featured
+                        ? "border-blue-200 bg-gradient-to-br from-blue-50 via-white to-sky-50 shadow-md shadow-blue-600/10 hover:-translate-y-1 hover:shadow-xl hover:shadow-blue-600/15 dark:border-blue-500/30 dark:from-blue-950/40 dark:via-card dark:to-sky-950/20"
+                        : "border-slate-200/90 bg-[#F8FAFC] hover:-translate-y-1 hover:border-slate-300 hover:bg-white hover:shadow-xl hover:shadow-slate-900/8 dark:border-border/70 dark:bg-card dark:hover:bg-muted/40"
+                    )}
+                  >
+                    <div
+                      className={cn(
+                        "pointer-events-none absolute inset-0 bg-gradient-to-br opacity-0 transition-opacity duration-300 group-hover:opacity-100",
+                        tool.gradient
+                      )}
+                    />
+                    <div className="relative flex items-start justify-between gap-3">
+                      <div
+                        className={cn(
+                          "flex h-12 w-12 items-center justify-center rounded-2xl shadow-sm ring-1 ring-black/5 transition-transform duration-300 group-hover:scale-105",
+                          tool.accent
+                        )}
+                      >
+                        <Icon className={cn("h-5 w-5", tool.accentText)} />
+                      </div>
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        {featured && (
+                          <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                            Popular
+                          </span>
+                        )}
+                        {ai && (
+                          <span className="rounded-full bg-fuchsia-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-fuchsia-600 ring-1 ring-fuchsia-500/20">
+                            AI
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="relative mt-4 flex-1">
+                      <h3 className="text-[15px] font-semibold tracking-tight text-slate-900 group-hover:text-blue-700 dark:text-white dark:group-hover:text-blue-300">
+                        {tool.name}
+                      </h3>
+                      <p className="mt-1.5 text-sm leading-relaxed text-slate-500 dark:text-slate-400">
+                        {tool.desc}
+                      </p>
+                    </div>
+                    <div className="relative mt-5 flex items-center justify-between border-t border-slate-200/70 pt-3.5 dark:border-border/60">
+                      <span className="text-[11px] font-medium text-slate-400">
+                        {tool.categories[1]}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 transition-transform group-hover:translate-x-0.5 group-hover:text-blue-600 dark:text-slate-300">
+                        Open
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </span>
+                    </div>
+                  </Link>
+                </motion.div>
+              );
+            })}
+          </motion.div>
+        </div>
+      </section>
 
       {/* ── Workflow Productivity Benchmark (Data & Time Lost Section) ── */}
       <section className="relative w-full overflow-hidden bg-slate-950 py-20 sm:py-28 text-white">
@@ -438,7 +577,7 @@ export const Home: React.FC = () => {
                 How much time is your team spending on repetitive PDF tasks?
               </h2>
               <p className="mt-5 text-base sm:text-lg leading-relaxed text-slate-300 font-normal">
-                Manual document handoffs, switching between single-purpose converters, and chasing signatures slow down high-performing teams. Vigodesk gives you 25+ browser-first tools to edit, convert, redact, and eSign in seconds.
+                Manual document handoffs, switching between single-purpose converters, and chasing signatures slow down high-performing teams. Vigodesk gives you browser-first tools to edit, convert, protect, and eSign in seconds.
               </p>
               <div className="mt-8 flex flex-wrap items-center gap-4">
                 <Button
@@ -446,7 +585,7 @@ export const Home: React.FC = () => {
                   className="h-12 cursor-pointer rounded-xl bg-blue-600 px-7 text-sm sm:text-base font-bold text-white shadow-lg shadow-blue-600/30 transition-all hover:bg-blue-500 active:scale-95"
                   onClick={() => scrollToId("tools")}
                 >
-                  Explore All 25+ Tools
+                  Explore All Tools
                   <ArrowRight className="ml-2 h-4 w-4" />
                 </Button>
                 <Button
@@ -1102,7 +1241,7 @@ export const Home: React.FC = () => {
                   Free trial
                 </h3>
                 <p className="text-base leading-relaxed text-slate-600 dark:text-slate-300">
-                  Try Vigodesk's full PDF and eSign capabilities to convert, compress, redact, and sign contracts effortlessly — free for 14 days!
+                  Try Vigodesk's full PDF and eSign capabilities to convert, compress, protect, and sign contracts effortlessly — free for 14 days!
                 </p>
               </div>
               <div className="pt-8">

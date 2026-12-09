@@ -44,4 +44,16 @@ export const aiApi = {
   /** Stateless chat: resend the whole conversation each turn. */
   chat: (fileKey: string, messages: ChatMessage[]): Promise<AiResult> =>
     apiFetch("/ai/chat", { method: "POST", body: JSON.stringify({ fileKey, messages }) }),
+
+  translate: (fileKey: string, targetLanguage: string): Promise<AiResult> =>
+    apiFetch("/ai/translate", {
+      method: "POST",
+      body: JSON.stringify({ fileKey, targetLanguage }),
+    }),
+
+  toMarkdown: (fileKey: string): Promise<AiResult> =>
+    apiFetch("/ai/markdown", {
+      method: "POST",
+      body: JSON.stringify({ fileKey }),
+    }),
 };

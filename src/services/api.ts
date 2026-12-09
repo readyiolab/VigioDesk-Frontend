@@ -375,6 +375,29 @@ export const apiService = {
   createJob: (tool: string, inputFiles: string[], options: any = {}) =>
     apiFetch("/jobs", { method: "POST", body: JSON.stringify({ tool, inputFiles, options }) }),
 
+  detectFormFields: (fileKey: string) =>
+    apiFetch("/jobs/detect-form-fields", {
+      method: "POST",
+      body: JSON.stringify({ fileKey }),
+    }) as Promise<{ fields: { name: string; type: string }[]; pageCount: number }>,
+
+  listWorkflows: () =>
+    apiFetch("/workflows", { method: "GET" }) as Promise<{
+      workflows: { id: string; name: string; steps: { tool: string; options?: any }[] }[];
+    }>,
+
+  createWorkflow: (name: string, steps: { tool: string; options?: any }[]) =>
+    apiFetch("/workflows", {
+      method: "POST",
+      body: JSON.stringify({ name, steps }),
+    }) as Promise<{ id: string; name: string; steps: any[] }>,
+
+  runWorkflow: (id: string, inputFiles: string[]) =>
+    apiFetch(`/workflows/${id}/run`, {
+      method: "POST",
+      body: JSON.stringify({ inputFiles }),
+    }) as Promise<{ job: any; workflowId: string }>,
+
   getJobStatus: (jobId: string) =>
     apiFetch(`/jobs/${jobId}`, { method: "GET" }),
 

@@ -33,6 +33,8 @@ import {
   Lightbulb,
   MessageSquare,
   ChevronRight,
+  Languages,
+  FileCode2,
 } from "lucide-react";
 import { useTheme } from "../theme-provider";
 import { TOOLS, TOOL_CATEGORIES, getToolRoute } from "@/lib/design-tokens";
@@ -695,6 +697,50 @@ export const Navbar: React.FC = () => {
                           </p>
                         </div>
                         <ChevronRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-sky-500" />
+                      </Link>
+
+                      <Link
+                        to="/ai/translate"
+                        onClick={() => setActiveDropdown(null)}
+                        {...prefetchHandlers("/ai/translate")}
+                        className="group flex items-center gap-3 rounded-xl p-2.5 transition-all hover:bg-rose-500/10"
+                      >
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-300">
+                          <Languages className="h-4.5 w-4.5" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold text-foreground group-hover:text-rose-600 dark:group-hover:text-rose-400">
+                              Translate PDF
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-muted-foreground">
+                            AI translation that keeps document meaning clear and readable.
+                          </p>
+                        </div>
+                        <ChevronRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-rose-500" />
+                      </Link>
+
+                      <Link
+                        to="/ai/markdown"
+                        onClick={() => setActiveDropdown(null)}
+                        {...prefetchHandlers("/ai/markdown")}
+                        className="group flex items-center gap-3 rounded-xl p-2.5 transition-all hover:bg-zinc-500/10"
+                      >
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-500/15 text-zinc-700 dark:text-zinc-300">
+                          <FileCode2 className="h-4.5 w-4.5" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold text-foreground group-hover:text-zinc-800 dark:group-hover:text-zinc-200">
+                              PDF to Markdown
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-muted-foreground">
+                            Convert PDFs into clean Markdown for notes and LLM workflows.
+                          </p>
+                        </div>
+                        <ChevronRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-zinc-500" />
                       </Link>
 
                       {/* Smart OCR */}

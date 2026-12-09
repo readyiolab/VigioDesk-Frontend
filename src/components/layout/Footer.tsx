@@ -72,9 +72,15 @@ export const Footer: React.FC = () => {
               <li><Link to="/workspace/merge" className="hover:text-foreground transition-colors">Merge PDF</Link></li>
               <li><Link to="/workspace/split" className="hover:text-foreground transition-colors">Split PDF</Link></li>
               <li><Link to="/workspace/compress" className="hover:text-foreground transition-colors">Compress PDF</Link></li>
-              <li><Link to="/workspace/pdf-to-jpg" className="hover:text-foreground transition-colors">PDF to JPG</Link></li>
-              <li><Link to="/workspace/jpg-to-pdf" className="hover:text-foreground transition-colors">JPG to PDF</Link></li>
+              <li><Link to="/workspace/pdfToJpg" className="hover:text-foreground transition-colors">PDF to JPG</Link></li>
+              <li><Link to="/workspace/jpgToPdf" className="hover:text-foreground transition-colors">JPG to PDF</Link></li>
               <li><Link to="/workspace/protect" className="hover:text-foreground transition-colors">Protect PDF</Link></li>
+              <li><Link to="/workspace/unlock" className="hover:text-foreground transition-colors">Unlock PDF</Link></li>
+              <li><Link to="/workspace/pageNumbers" className="hover:text-foreground transition-colors">Page numbers</Link></li>
+              <li><Link to="/workspace/officeConvert" className="hover:text-foreground transition-colors">Office Convert</Link></li>
+              <li><Link to="/workspace/organize" className="hover:text-foreground transition-colors">Organize PDF</Link></li>
+              <li><Link to="/workspace/redact" className="hover:text-foreground transition-colors">Redact PDF</Link></li>
+              <li><Link to="/workspace/fillPdf" className="hover:text-foreground transition-colors">PDF Forms</Link></li>
               <li><Link to="/esign" className="hover:text-foreground transition-colors flex items-center gap-1">eSign Documents</Link></li>
               <li><Link to="/letters" className="hover:text-foreground transition-colors">Letter Studio</Link></li>
               <li><Link to="/diagrams" className="hover:text-foreground transition-colors">Diagram Studio</Link></li>
@@ -91,9 +97,14 @@ export const Footer: React.FC = () => {
               <li><Link to="/ai/summarize" className="hover:text-foreground transition-colors">AI Document Summarizer</Link></li>
               <li><Link to="/ai/chat" className="hover:text-foreground transition-colors">Interactive PDF Chat</Link></li>
               <li><Link to="/ai/explain" className="hover:text-foreground transition-colors">AI Explain Complex PDF</Link></li>
-              <li><Link to="/workspace" className="hover:text-foreground transition-colors">Multilingual AI Translator</Link></li>
-              <li><Link to="/workspace" className="hover:text-foreground transition-colors">Smart OCR Engine</Link></li>
-              <li><Link to="/workspace" className="hover:text-foreground transition-colors">Table & Data Extraction</Link></li>
+              <li><Link to="/ai/translate" className="hover:text-foreground transition-colors">Translate PDF</Link></li>
+              <li><Link to="/ai/markdown" className="hover:text-foreground transition-colors">PDF to Markdown (AI)</Link></li>
+              <li><Link to="/workspace/workflow" className="hover:text-foreground transition-colors">Create a workflow</Link></li>
+              <li><Link to="/workspace/htmlToPdf" className="hover:text-foreground transition-colors">HTML to PDF</Link></li>
+              <li><Link to="/workspace/compare" className="hover:text-foreground transition-colors">Compare PDF</Link></li>
+              <li><Link to="/workspace/officeConvert" className="hover:text-foreground transition-colors">Office to PDF</Link></li>
+              <li><Link to="/workspace/ocr" className="hover:text-foreground transition-colors">Smart OCR Engine</Link></li>
+              <li><Link to="/workspace/watermark" className="hover:text-foreground transition-colors">Watermark PDF</Link></li>
             </ul>
           </div>
 

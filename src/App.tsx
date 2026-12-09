@@ -29,6 +29,8 @@ const SignDocument = lazy(() => import("./pages/signing/SignDocument"));
 const SummarizePdf = lazy(() => import("./pages/ai/SummarizePdf"));
 const ExplainPdf = lazy(() => import("./pages/ai/ExplainPdf"));
 const ChatPdf = lazy(() => import("./pages/ai/ChatPdf"));
+const TranslatePdf = lazy(() => import("./pages/ai/TranslatePdf"));
+const MarkdownPdf = lazy(() => import("./pages/ai/MarkdownPdf"));
 
 const InfoPage = lazy(() => import("./pages/info/InfoPage"));
 const EnterpriseByoc = lazy(() => import("./pages/enterprise/EnterpriseByoc"));
@@ -170,6 +172,20 @@ function App() {
                   <ProtectedRoute>
                     <VerifiedRoute>
                       <ChatPdf />
+                    </VerifiedRoute>
+                  </ProtectedRoute>
+                } />
+                <Route path="ai/translate" element={
+                  <ProtectedRoute>
+                    <VerifiedRoute>
+                      <TranslatePdf />
+                    </VerifiedRoute>
+                  </ProtectedRoute>
+                } />
+                <Route path="ai/markdown" element={
+                  <ProtectedRoute>
+                    <VerifiedRoute>
+                      <MarkdownPdf />
                     </VerifiedRoute>
                   </ProtectedRoute>
                 } />

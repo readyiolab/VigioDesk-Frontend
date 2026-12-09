@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+﻿import React, { useState, useEffect, useMemo } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useFileUpload } from "@/hooks/useFileUpload";
 import { useJobProcessor } from "@/hooks/useJobProcessor";
@@ -27,6 +27,16 @@ import { ProtectSettings } from "./tools/ProtectSettings";
 import { WatermarkSettings } from "./tools/WatermarkSettings";
 import { ConvertSettings } from "./tools/ConvertSettings";
 import { OcrSettings } from "./tools/OcrSettings";
+import { UnlockSettings } from "./tools/UnlockSettings";
+import { PageNumbersSettings } from "./tools/PageNumbersSettings";
+import { OrganizeSettings } from "./tools/OrganizeSettings";
+import { CropSettings } from "./tools/CropSettings";
+import { RedactSettings, type RedactRegionDraft } from "./tools/RedactSettings";
+import { EditPdfSettings, type EditStampDraft } from "./tools/EditPdfSettings";
+import { FillPdfSettings } from "./tools/FillPdfSettings";
+import { HtmlToPdfSettings } from "./tools/HtmlToPdfSettings";
+import { WorkflowSettings, type WorkflowStepDraft } from "./tools/WorkflowSettings";
+import { apiService } from "@/services/api";
 
 import {
   DndContext,
@@ -131,11 +141,25 @@ function getToolFlowCopy(toolId: string, toolName: string) {
     compress: { cta: "Compress PDF", working: "Compressing PDF…", stepLabel: "Compressing", readySuffix: "ready to compress" },
     rotate: { cta: "Rotate PDF", working: "Rotating PDF…", stepLabel: "Rotating", readySuffix: "ready to rotate" },
     protect: { cta: "Protect PDF", working: "Protecting PDF…", stepLabel: "Protecting", readySuffix: "ready to protect" },
+    unlock: { cta: "Unlock PDF", working: "Unlocking PDF…", stepLabel: "Unlocking", readySuffix: "ready to unlock" },
     watermark: { cta: "Watermark PDF", working: "Adding watermark…", stepLabel: "Watermarking", readySuffix: "ready to watermark" },
+    pageNumbers: { cta: "Add page numbers", working: "Adding page numbers…", stepLabel: "Numbering", readySuffix: "ready to number" },
     pdfToJpg: { cta: "Convert to JPG", working: "Converting to JPG…", stepLabel: "Converting", readySuffix: "ready to convert" },
     jpgToPdf: { cta: "Convert to PDF", working: "Converting to PDF…", stepLabel: "Converting", readySuffix: "ready to convert" },
-    officeConvert: { cta: "Convert to PDF", working: "Converting to PDF…", stepLabel: "Converting", readySuffix: "ready to convert" },
+    officeConvert: { cta: "Convert", working: "Converting…", stepLabel: "Converting", readySuffix: "ready to convert" },
     ocr: { cta: "Run OCR", working: "Running OCR…", stepLabel: "OCR", readySuffix: "ready for OCR" },
+    organize: { cta: "Organize PDF", working: "Organizing PDF…", stepLabel: "Organizing", readySuffix: "ready to organize" },
+    crop: { cta: "Crop PDF", working: "Cropping PDF…", stepLabel: "Cropping", readySuffix: "ready to crop" },
+    redact: { cta: "Redact PDF", working: "Redacting PDF…", stepLabel: "Redacting", readySuffix: "ready to redact" },
+    editPdf: { cta: "Apply edits", working: "Editing PDF…", stepLabel: "Editing", readySuffix: "ready to edit" },
+    fillPdf: { cta: "Fill & download", working: "Filling form…", stepLabel: "Filling", readySuffix: "ready to fill" },
+    pdfToMarkdown: { cta: "Convert to Markdown", working: "Converting…", stepLabel: "Converting", readySuffix: "ready to convert" },
+    compare: { cta: "Compare PDFs", working: "Comparing…", stepLabel: "Comparing", readySuffix: "ready to compare" },
+    htmlToPdf: { cta: "Convert to PDF", working: "Rendering PDF…", stepLabel: "Rendering", readySuffix: "ready to convert" },
+    pdfa: { cta: "Convert to PDF/A", working: "Converting…", stepLabel: "Converting", readySuffix: "ready to convert" },
+    repair: { cta: "Repair PDF", working: "Repairing…", stepLabel: "Repairing", readySuffix: "ready to repair" },
+    scanToPdf: { cta: "Create PDF", working: "Building PDF…", stepLabel: "Building", readySuffix: "ready to convert" },
+    workflow: { cta: "Run workflow", working: "Running workflow…", stepLabel: "Workflow", readySuffix: "ready to run" },
   };
   return (
     map[toolId] ?? {
@@ -163,12 +187,54 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
   const [rotatePages, setRotatePages] = useState("");
   const [protectUserPwd, setProtectUserPwd] = useState("");
   const [protectOwnerPwd, setProtectOwnerPwd] = useState("");
+  const [protectAllowPrint, setProtectAllowPrint] = useState(true);
+  const [protectAllowModify, setProtectAllowModify] = useState(false);
+  const [protectAllowCopy, setProtectAllowCopy] = useState(false);
+  const [unlockPassword, setUnlockPassword] = useState("");
+  const [watermarkMode, setWatermarkMode] = useState<"text" | "image">("text");
   const [watermarkText, setWatermarkText] = useState("CONFIDENTIAL");
   const [watermarkFontSize, setWatermarkFontSize] = useState("48");
   const [watermarkOpacity, setWatermarkOpacity] = useState("0.3");
   const [watermarkPosition, setWatermarkPosition] = useState("center");
+  const [watermarkImageFile, setWatermarkImageFile] = useState<File | null>(null);
   const [pdfToJpgDpi, setPdfToJpgDpi] = useState("150");
+  const [officeDirection, setOfficeDirection] = useState("to-pdf");
+  const [officeTargetFormat, setOfficeTargetFormat] = useState("docx");
+  const [jpgFit, setJpgFit] = useState("contain");
+  const [jpgOrientation, setJpgOrientation] = useState("portrait");
+  const [pageNumPosition, setPageNumPosition] = useState("bottom-center");
+  const [pageNumStartAt, setPageNumStartAt] = useState("1");
+  const [pageNumFontSize, setPageNumFontSize] = useState("12");
+  const [pageNumFormat, setPageNumFormat] = useState("number");
   const [ocrLanguages, setOcrLanguages] = useState("eng");
+  const [organizePages, setOrganizePages] = useState("1");
+  const [cropMarginTop, setCropMarginTop] = useState("36");
+  const [cropMarginRight, setCropMarginRight] = useState("36");
+  const [cropMarginBottom, setCropMarginBottom] = useState("36");
+  const [cropMarginLeft, setCropMarginLeft] = useState("36");
+  const [cropPages, setCropPages] = useState("");
+  const [redactRegions, setRedactRegions] = useState<RedactRegionDraft[]>([
+    { page: "1", x: "0.1", y: "0.1", width: "0.35", height: "0.06" },
+  ]);
+  const [editStamps, setEditStamps] = useState<EditStampDraft[]>([
+    { page: "1", x: "0.1", y: "0.1", text: "Approved", fontSize: "14", color: "#111827" },
+  ]);
+  const [formFields, setFormFields] = useState<{ name: string; type: string }[]>([]);
+  const [formValues, setFormValues] = useState<Record<string, string>>({});
+  const [detectingForms, setDetectingForms] = useState(false);
+  const [htmlUrl, setHtmlUrl] = useState("");
+  const [htmlContent, setHtmlContent] = useState("");
+  const [htmlFormat, setHtmlFormat] = useState("A4");
+  const [htmlLandscape, setHtmlLandscape] = useState(false);
+  const [workflowName, setWorkflowName] = useState("My workflow");
+  const [workflowSteps, setWorkflowSteps] = useState<WorkflowStepDraft[]>([
+    { tool: "compress", options: { quality: "medium" } },
+  ]);
+  const [savedWorkflows, setSavedWorkflows] = useState<{ id: string; name: string; steps: any[] }[]>(
+    []
+  );
+  const [selectedWorkflowId, setSelectedWorkflowId] = useState<string | null>(null);
+  const [savingWorkflow, setSavingWorkflow] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [isAddMoreCloudOpen, setIsAddMoreCloudOpen] = useState(false);
   const [zoomIndex, setZoomIndex] = useState<number | null>(null);
@@ -178,7 +244,27 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
   useEffect(() => {
     fileUpload.clearFiles();
     jobProcessor.reset();
-  }, [toolId]);
+    setWatermarkImageFile(null);
+    setUnlockPassword("");
+    setOfficeDirection("to-pdf");
+    setFormFields([]);
+    setFormValues({});
+    setSelectedWorkflowId(null);
+    if (toolId === "workflow" && token) {
+      apiService
+        .listWorkflows()
+        .then((res) => setSavedWorkflows(res.workflows || []))
+        .catch(() => setSavedWorkflows([]));
+    }
+  }, [toolId, token]);
+
+  const effectiveAccept = useMemo(() => {
+    if (!tool) return "";
+    if (toolId === "officeConvert") {
+      return officeDirection === "from-pdf" ? ".pdf" : ".docx,.pptx,.xlsx";
+    }
+    return tool.accept;
+  }, [tool, toolId, officeDirection]);
 
   useEffect(() => {
     loadPdfJs().catch(() => {});
@@ -240,20 +326,109 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
         return {
           userPassword: protectUserPwd || undefined,
           ownerPassword: protectOwnerPwd || undefined,
+          permissions: {
+            print: protectAllowPrint,
+            modify: protectAllowModify,
+            copy: protectAllowCopy,
+          },
         };
+      case "unlock":
+        return { password: unlockPassword };
       case "watermark":
         return {
-          text: watermarkText,
+          text: watermarkMode === "text" ? watermarkText : undefined,
+          useImage: watermarkMode === "image",
           fontSize: parseInt(watermarkFontSize, 10),
           opacity: parseFloat(watermarkOpacity),
           position: watermarkPosition,
         };
+      case "pageNumbers":
+        return {
+          position: pageNumPosition,
+          startAt: parseInt(pageNumStartAt, 10) || 1,
+          fontSize: parseInt(pageNumFontSize, 10) || 12,
+          format: pageNumFormat,
+        };
       case "pdfToJpg":
         return { dpi: parseInt(pdfToJpgDpi, 10) };
+      case "jpgToPdf":
+        return { fit: jpgFit, orientation: jpgOrientation };
       case "officeConvert":
-        return { direction: "to-pdf" };
+        return officeDirection === "from-pdf"
+          ? { direction: "from-pdf", targetFormat: officeTargetFormat }
+          : { direction: "to-pdf" };
       case "ocr":
         return { languages: ocrLanguages.split(",").map((l) => l.trim()) };
+      case "organize":
+        return {
+          pages: organizePages
+            .split(",")
+            .map((p) => parseInt(p.trim(), 10))
+            .filter((n) => !Number.isNaN(n) && n > 0),
+        };
+      case "crop":
+        return {
+          marginTop: parseFloat(cropMarginTop) || 0,
+          marginRight: parseFloat(cropMarginRight) || 0,
+          marginBottom: parseFloat(cropMarginBottom) || 0,
+          marginLeft: parseFloat(cropMarginLeft) || 0,
+          pages: cropPages
+            ? cropPages
+                .split(",")
+                .map((p) => parseInt(p.trim(), 10))
+                .filter((n) => !Number.isNaN(n) && n > 0)
+            : undefined,
+        };
+      case "redact":
+        return {
+          regions: redactRegions.map((r) => ({
+            page: parseInt(r.page, 10) || 1,
+            x: parseFloat(r.x) || 0,
+            y: parseFloat(r.y) || 0,
+            width: parseFloat(r.width) || 0.1,
+            height: parseFloat(r.height) || 0.05,
+          })),
+        };
+      case "editPdf":
+        return {
+          stamps: editStamps.map((s) => ({
+            type: "text" as const,
+            page: parseInt(s.page, 10) || 1,
+            x: parseFloat(s.x) || 0,
+            y: parseFloat(s.y) || 0,
+            text: s.text,
+            fontSize: parseInt(s.fontSize, 10) || 14,
+            color: s.color || "#111827",
+          })),
+        };
+      case "fillPdf": {
+        const values: Record<string, string | boolean> = {};
+        for (const field of formFields) {
+          const raw = formValues[field.name];
+          values[field.name] =
+            field.type === "checkbox" ? raw === "true" : (raw ?? "");
+        }
+        return { values, flatten: true };
+      }
+      case "pdfToMarkdown":
+        return { structured: true };
+      case "compare":
+        return { ignoreWhitespace: true };
+      case "htmlToPdf":
+        return {
+          url: htmlUrl.trim() || undefined,
+          html: htmlContent.trim() || undefined,
+          format: htmlFormat,
+          landscape: htmlLandscape,
+        };
+      case "pdfa":
+        return { level: "2b" };
+      case "repair":
+        return { force: false };
+      case "scanToPdf":
+        return { fit: jpgFit, orientation: jpgOrientation };
+      case "workflow":
+        return { steps: workflowSteps };
       default:
         return {};
     }
@@ -261,19 +436,130 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
 
   const runProcessing = async () => {
     try {
+      if (toolId === "unlock" && !unlockPassword.trim()) {
+        toast.error("Enter the PDF password to unlock.");
+        return;
+      }
+      if (toolId === "watermark" && watermarkMode === "image" && !watermarkImageFile) {
+        toast.error("Choose a watermark image.");
+        return;
+      }
+      if (toolId === "watermark" && watermarkMode === "text" && !watermarkText.trim()) {
+        toast.error("Enter watermark text.");
+        return;
+      }
+      if (toolId === "officeConvert" && officeDirection === "from-pdf") {
+        const name = fileUpload.files[0]?.name.toLowerCase() || "";
+        if (!name.endsWith(".pdf")) {
+          toast.error("PDF → Office requires a PDF file.");
+          return;
+        }
+      }
+      if (toolId === "officeConvert" && officeDirection === "to-pdf") {
+        const name = fileUpload.files[0]?.name.toLowerCase() || "";
+        if (!/\.(docx|pptx|xlsx)$/.test(name)) {
+          toast.error("Office → PDF requires a .docx, .pptx, or .xlsx file.");
+          return;
+        }
+      }
+      if (toolId === "organize") {
+        const pages = organizePages
+          .split(",")
+          .map((p) => parseInt(p.trim(), 10))
+          .filter((n) => !Number.isNaN(n) && n > 0);
+        if (!pages.length) {
+          toast.error("Enter at least one page number to keep.");
+          return;
+        }
+      }
+      if (toolId === "fillPdf" && formFields.length === 0) {
+        toast.error("Detect form fields first.");
+        return;
+      }
+
       jobProcessor.reset();
-      const uploadedKeys = await fileUpload.uploadAll();
+      let uploadedKeys: string[] = [];
+      if (toolId !== "htmlToPdf") {
+        uploadedKeys = await fileUpload.uploadAll();
+      }
+      if (toolId === "watermark" && watermarkMode === "image" && watermarkImageFile) {
+        const imageKey = await apiService.uploadFileDirect(watermarkImageFile);
+        uploadedKeys.push(imageKey);
+      }
+
       await jobProcessor.processFiles(toolId, uploadedKeys, buildOptions());
       await refreshProfile();
-      toast.success("Your PDF is ready and downloading.");
+      toast.success("Your file is ready and downloading.");
     } catch (err: any) {
       toast.error(err.message || "An unexpected error occurred.");
     }
   };
 
-  const handleProcess = async () => {
+  const handleSaveWorkflow = async () => {
+    if (!token) {
+      setAuthModalOpen(true);
+      return;
+    }
+    if (!workflowName.trim() || !workflowSteps.length) {
+      toast.error("Add a name and at least one step.");
+      return;
+    }
+    try {
+      setSavingWorkflow(true);
+      const created = await apiService.createWorkflow(workflowName.trim(), workflowSteps);
+      setSavedWorkflows((prev) => [{ id: created.id, name: created.name, steps: created.steps }, ...prev]);
+      setSelectedWorkflowId(created.id);
+      toast.success("Workflow saved.");
+    } catch (err: any) {
+      toast.error(err.message || "Could not save workflow.");
+    } finally {
+      setSavingWorkflow(false);
+    }
+  };
+
+  const handleDetectFormFields = async () => {
     if (fileUpload.files.length === 0) {
+      toast.error("Upload a PDF first.");
+      return;
+    }
+    if (!token) {
+      setAuthModalOpen(true);
+      return;
+    }
+    try {
+      setDetectingForms(true);
+      const keys = await fileUpload.uploadAll();
+      const result = await apiService.detectFormFields(keys[0]);
+      setFormFields(result.fields);
+      const next: Record<string, string> = {};
+      for (const f of result.fields) {
+        next[f.name] = f.type === "checkbox" ? "false" : "";
+      }
+      setFormValues(next);
+      if (!result.fields.length) {
+        toast.error("No fillable AcroForm fields found in this PDF.");
+      } else {
+        toast.success(`Found ${result.fields.length} form field(s).`);
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Could not detect form fields.");
+    } finally {
+      setDetectingForms(false);
+    }
+  };
+
+  const handleProcess = async () => {
+    if (toolId === "htmlToPdf") {
+      if (!htmlUrl.trim() && !htmlContent.trim()) {
+        toast.error("Enter a URL or paste HTML.");
+        return;
+      }
+    } else if (fileUpload.files.length === 0) {
       toast.error("Please select at least one file.");
+      return;
+    }
+    if (toolId === "compare" && fileUpload.files.length < 2) {
+      toast.error("Upload exactly two PDFs to compare.");
       return;
     }
     if (!token) {
@@ -349,7 +635,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
           </p>
         </div>
         <FileDropzone
-          accept={tool.accept}
+          accept={effectiveAccept}
           multiple={tool.multiple}
           onFiles={fileUpload.addFiles}
           toolName={tool.name.replace(" PDF", "").replace(" to ", " ")}
@@ -362,7 +648,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
   const addMoreFiles = () => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = tool.accept;
+    input.accept = effectiveAccept;
     input.multiple = true;
     input.onchange = (e) => {
       const files = Array.from((e.target as HTMLInputElement).files || []);
@@ -686,21 +972,51 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
                 <ProtectSettings
                   userPassword={protectUserPwd}
                   ownerPassword={protectOwnerPwd}
+                  allowPrint={protectAllowPrint}
+                  allowModify={protectAllowModify}
+                  allowCopy={protectAllowCopy}
                   onUserPasswordChange={setProtectUserPwd}
                   onOwnerPasswordChange={setProtectOwnerPwd}
+                  onAllowPrintChange={setProtectAllowPrint}
+                  onAllowModifyChange={setProtectAllowModify}
+                  onAllowCopyChange={setProtectAllowCopy}
+                  disabled={isProcessing}
+                />
+              )}
+              {toolId === "unlock" && (
+                <UnlockSettings
+                  password={unlockPassword}
+                  onPasswordChange={setUnlockPassword}
                   disabled={isProcessing}
                 />
               )}
               {toolId === "watermark" && (
                 <WatermarkSettings
+                  mode={watermarkMode}
                   text={watermarkText}
                   fontSize={watermarkFontSize}
                   opacity={watermarkOpacity}
                   position={watermarkPosition}
+                  imageFile={watermarkImageFile}
+                  onModeChange={setWatermarkMode}
                   onTextChange={setWatermarkText}
                   onFontSizeChange={setWatermarkFontSize}
                   onOpacityChange={setWatermarkOpacity}
                   onPositionChange={setWatermarkPosition}
+                  onImageChange={setWatermarkImageFile}
+                  disabled={isProcessing}
+                />
+              )}
+              {toolId === "pageNumbers" && (
+                <PageNumbersSettings
+                  position={pageNumPosition}
+                  startAt={pageNumStartAt}
+                  fontSize={pageNumFontSize}
+                  format={pageNumFormat}
+                  onPositionChange={setPageNumPosition}
+                  onStartAtChange={setPageNumStartAt}
+                  onFontSizeChange={setPageNumFontSize}
+                  onFormatChange={setPageNumFormat}
                   disabled={isProcessing}
                 />
               )}
@@ -708,7 +1024,18 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
                 <ConvertSettings
                   tool={toolId}
                   dpi={pdfToJpgDpi}
+                  direction={officeDirection}
+                  targetFormat={officeTargetFormat}
+                  jpgFit={jpgFit}
+                  jpgOrientation={jpgOrientation}
                   onDpiChange={setPdfToJpgDpi}
+                  onDirectionChange={(dir) => {
+                    setOfficeDirection(dir);
+                    fileUpload.clearFiles();
+                  }}
+                  onTargetFormatChange={setOfficeTargetFormat}
+                  onJpgFitChange={setJpgFit}
+                  onJpgOrientationChange={setJpgOrientation}
                   disabled={isProcessing}
                 />
               )}
@@ -719,12 +1046,115 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
                   disabled={isProcessing}
                 />
               )}
+              {toolId === "organize" && (
+                <OrganizeSettings
+                  pages={organizePages}
+                  onPagesChange={setOrganizePages}
+                  disabled={isProcessing}
+                />
+              )}
+              {toolId === "crop" && (
+                <CropSettings
+                  marginTop={cropMarginTop}
+                  marginRight={cropMarginRight}
+                  marginBottom={cropMarginBottom}
+                  marginLeft={cropMarginLeft}
+                  pages={cropPages}
+                  onMarginTopChange={setCropMarginTop}
+                  onMarginRightChange={setCropMarginRight}
+                  onMarginBottomChange={setCropMarginBottom}
+                  onMarginLeftChange={setCropMarginLeft}
+                  onPagesChange={setCropPages}
+                  disabled={isProcessing}
+                />
+              )}
+              {toolId === "redact" && (
+                <RedactSettings
+                  regions={redactRegions}
+                  onChange={setRedactRegions}
+                  disabled={isProcessing}
+                />
+              )}
+              {toolId === "editPdf" && (
+                <EditPdfSettings
+                  stamps={editStamps}
+                  onChange={setEditStamps}
+                  disabled={isProcessing}
+                />
+              )}
+              {toolId === "fillPdf" && (
+                <FillPdfSettings
+                  fields={formFields}
+                  values={formValues}
+                  detecting={detectingForms}
+                  onDetect={handleDetectFormFields}
+                  onValueChange={(name, value) =>
+                    setFormValues((prev) => ({ ...prev, [name]: value }))
+                  }
+                  disabled={isProcessing}
+                />
+              )}
+              {toolId === "htmlToPdf" && (
+                <HtmlToPdfSettings
+                  url={htmlUrl}
+                  html={htmlContent}
+                  format={htmlFormat}
+                  landscape={htmlLandscape}
+                  onUrlChange={setHtmlUrl}
+                  onHtmlChange={setHtmlContent}
+                  onFormatChange={setHtmlFormat}
+                  onLandscapeChange={setHtmlLandscape}
+                  disabled={isProcessing}
+                />
+              )}
+              {(toolId === "scanToPdf" || toolId === "jpgToPdf") && toolId === "scanToPdf" && (
+                <ConvertSettings
+                  tool="jpgToPdf"
+                  jpgFit={jpgFit}
+                  jpgOrientation={jpgOrientation}
+                  onJpgFitChange={setJpgFit}
+                  onJpgOrientationChange={setJpgOrientation}
+                  disabled={isProcessing}
+                />
+              )}
+              {toolId === "workflow" && (
+                <WorkflowSettings
+                  name={workflowName}
+                  steps={workflowSteps}
+                  saved={savedWorkflows}
+                  selectedSavedId={selectedWorkflowId}
+                  onNameChange={setWorkflowName}
+                  onStepsChange={setWorkflowSteps}
+                  onSelectSaved={(id) => {
+                    setSelectedWorkflowId(id);
+                    if (!id) return;
+                    const found = savedWorkflows.find((w) => w.id === id);
+                    if (found) {
+                      setWorkflowName(found.name);
+                      setWorkflowSteps(
+                        (found.steps || []).map((s: any) => ({
+                          tool: s.tool,
+                          options: s.options || {},
+                        }))
+                      );
+                    }
+                  }}
+                  onSave={handleSaveWorkflow}
+                  saving={savingWorkflow}
+                  disabled={isProcessing}
+                />
+              )}
+              {toolId === "compare" && (
+                <p className="text-sm text-muted-foreground">
+                  Upload two PDFs (original first, revised second). We generate a text-diff report.
+                </p>
+              )}
               {toolId === "merge" && (
                 <p className="text-sm leading-relaxed text-muted-foreground">
                   Drag files to set the order. They join from first to last.
                 </p>
               )}
-              {!["split", "compress", "rotate", "protect", "watermark", "pdfToJpg", "jpgToPdf", "officeConvert", "ocr", "merge"].includes(
+              {!["split", "compress", "rotate", "protect", "unlock", "watermark", "pageNumbers", "pdfToJpg", "jpgToPdf", "officeConvert", "ocr", "merge", "organize", "crop", "redact", "editPdf", "fillPdf", "htmlToPdf", "scanToPdf", "workflow", "compare", "pdfToMarkdown", "pdfa", "repair"].includes(
                 toolId
               ) && (
                 <p className="text-sm text-muted-foreground">No extra options — tap the button below when you&apos;re ready.</p>
@@ -742,7 +1172,12 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
             <button
               type="button"
               onClick={handleProcess}
-              disabled={isProcessing || fileUpload.files.length === 0}
+              disabled={
+                isProcessing ||
+                (toolId === "htmlToPdf"
+                  ? !htmlUrl.trim() && !htmlContent.trim()
+                  : fileUpload.files.length === 0)
+              }
               className={cn(
                 "flex h-12 w-full items-center justify-center gap-2 rounded-full text-sm font-bold shadow-sm transition-all active:scale-[0.98]",
                 "bg-emerald-600 text-white hover:bg-emerald-700",
@@ -778,7 +1213,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
         isOpen={isAddMoreCloudOpen}
         onClose={() => setIsAddMoreCloudOpen(false)}
         onFilesSelected={(files) => fileUpload.addFiles(files)}
-        accept={tool.accept}
+        accept={effectiveAccept}
         multiple={true}
         toolName={tool.name}
         onOpenDeviceFilePicker={addMoreFiles}
