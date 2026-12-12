@@ -22,12 +22,16 @@ import {
   StencilShapeConfig,
   VertexHandlerConfig,
   EdgeHandlerConfig,
+  Geometry,
   HandleConfig,
+  Point,
   SelectionHandler,
   type Cell,
   type CellStyle,
 } from "@maxgraph/core";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Search } from "lucide-react";
 import "@maxgraph/core/css/common.css";
+import { ShapeThumb } from "@/components/diagrams/ShapePanel";
 import {
   fromMaxGraph,
   toMaxGraph,
@@ -49,6 +53,7 @@ import { CUSTOM_SHAPE, registerDiagramCustomShapes } from "@/lib/diagram/customS
 import {
   clearConnectionPoints,
   configureGraphConnections,
+  getFixedPortTable,
   isConnectableDiagramVertex,
   pinConnectionPoints,
 } from "@/lib/diagram/connectionSetup";
@@ -104,7 +109,12 @@ StencilShapeConfig.allowEval = false;
 VertexHandlerConfig.rotationEnabled = true;
 // Lucid / diagrams.net-like connector editing: virtual mid-segment bends + circular handles
 EdgeHandlerConfig.virtualBendsEnabled = true;
+EdgeHandlerConfig.virtualBendOpacity = 45;
 EdgeHandlerConfig.handleShape = "circle";
+EdgeHandlerConfig.selectionColor = "#3b82f6";
+EdgeHandlerConfig.selectionDashed = true;
+EdgeHandlerConfig.selectionStrokeWidth = 1.5;
+EdgeHandlerConfig.connectFillColor = "#22c55e";
 EdgeHandlerConfig.addBendOnShiftClickEnabled = true;
 EdgeHandlerConfig.removeBendOnShiftClickEnabled = true;
 HandleConfig.size = 8;
@@ -118,13 +128,11 @@ const DIR_EXIT: Record<Dir, { exitX: number; exitY: number; entryX: number; entr
   w: { exitX: 0, exitY: 0.5, entryX: 1, entryY: 0.5, dx: -160, dy: 0 },
 };
 
-const QUICK_SHAPES: { id: string; shape: string; label: string; w: number; h: number; preview: string }[] = [
-  { id: "rect", shape: "rectangle", label: "Rectangle", w: 120, h: 60, preview: "▭" },
-  { id: "rounded", shape: "rounded", label: "Rounded", w: 120, h: 60, preview: "▢" },
-  { id: "ellipse", shape: "ellipse", label: "Ellipse", w: 100, h: 60, preview: "⬭" },
-  { id: "diamond", shape: "diamond", label: "Diamond", w: 100, h: 80, preview: "◇" },
-  { id: "cylinder", shape: "cylinder", label: "Database", w: 80, h: 90, preview: "⛁" },
-  { id: "text", shape: "text", label: "Text", w: 100, h: 36, preview: "T" },
+const QUICK_SHAPES: { id: string; shape: string; label: string; w: number; h: number; preview: "rect" | "rounded" | "ellipse" | "diamond" }[] = [
+  { id: "rect", shape: "rectangle", label: "Rectangle", w: 120, h: 60, preview: "rect" },
+  { id: "rounded", shape: "rounded", label: "Rounded Rectangle", w: 120, h: 60, preview: "rounded" },
+  { id: "ellipse", shape: "ellipse", label: "Circle / Ellipse", w: 80, h: 80, preview: "ellipse" },
+  { id: "diamond", shape: "diamond", label: "Diamond", w: 90, h: 90, preview: "diamond" },
 ];
 
 const KIND_SOFT_COLORS: Record<string, { fill: string; stroke: string; font: string }> = {
@@ -441,6 +449,7 @@ function buildEdgeCellStyle(preset: DefaultEdgeStyle): CellStyle {
     startArrow: preset.startArrow === "none" ? undefined : preset.startArrow,
     strokeColor: "#64748b",
     strokeWidth: 1.5,
+    labelBackgroundColor: "#ffffff",
     rounded: preset.edgeStyle !== "straight",
     curved: preset.curved,
   } as CellStyle;
@@ -773,6 +782,20 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
   const [hoverUi, setHoverUi] = useState<HoverUi | null>(null);
   const [paletteDir, setPaletteDir] = useState<Dir | null>(null);
   const [paletteHover, setPaletteHover] = useState<string | null>(null);
+  const [quickInsertDir, setQuickInsertDir] = useState<Dir | null>(null);
+  const [quickSearch, setQuickSearch] = useState("");
+  const arrowHoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [arrowDrag, setArrowDrag] = useState<{
+    cellId: string;
+    dir: Dir;
+    startGx: number;
+    startGy: number;
+    endGx: number;
+    endGy: number;
+    snapPort: { cellId: string; rx: number; ry: number; gx: number; gy: number } | null;
+    snapBody: { cellId: string; x: number; y: number; w: number; h: number } | null;
+  } | null>(null);
+  const connectorPressRef = useRef<{ x: number; y: number; hadCell: boolean } | null>(null);
   const [toolModeUi, setToolModeUi] = useState<CanvasToolMode>("select");
   const [strokePreview, setStrokePreview] = useState<{
     d: string;
@@ -862,16 +885,19 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
     if (mode !== "select") {
       setHoverUi(null);
       setPaletteDir(null);
+      setQuickInsertDir(null);
       return;
     }
     if (!graph || !root || !cell || !cell.isVertex() || readOnlyRef.current) {
       setHoverUi(null);
       setPaletteDir(null);
+      setQuickInsertDir(null);
       return;
     }
     if (settingsRef.current?.connectionArrows === false && mode === "select") {
       setHoverUi(null);
       setPaletteDir(null);
+      setQuickInsertDir(null);
       return;
     }
     const state = graph.getView().getState(cell);
@@ -968,7 +994,7 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
     graph.setCellsEditable(!readOnly);
     graph.setCellsResizable(!readOnly);
     graph.setCellsMovable(!readOnly);
-    graph.setAllowDanglingEdges(false);
+    graph.setAllowDanglingEdges(true);
     graph.setDisconnectOnMove(false);
     graph.setGridEnabled(settings?.grid !== false);
     graph.setGridSize(settings?.gridSize ?? 10);
@@ -1143,7 +1169,13 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
 
         if (mode === "connector" || mode === "arrow") {
           connectingRef.current = true;
+          connectorPressRef.current = {
+            x: evt.clientX,
+            y: evt.clientY,
+            hadCell: Boolean(me.getCell()),
+          };
         }
+        setQuickInsertDir(null);
 
         if (mode !== "pen" && mode !== "brush" && mode !== "eraser") return;
         if (mode === "eraser") {
@@ -1170,8 +1202,49 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
         // Prevent maxGraph selection on pen down
         InternalEvent.consume(me.getEvent());
       },
-      mouseUp: () => {
+      mouseUp: (_sender: unknown, me: { getCell: () => Cell | null; getEvent: () => MouseEvent }) => {
         connectingRef.current = false;
+        const cp = connectorPressRef.current;
+        connectorPressRef.current = null;
+        const upMode = toolModeRef.current;
+        if (
+          cp &&
+          !cp.hadCell &&
+          (upMode === "connector" || upMode === "arrow") &&
+          !readOnlyRef.current
+        ) {
+          const evt = me.getEvent();
+          if (Math.hypot(evt.clientX - cp.x, evt.clientY - cp.y) < 5) {
+            const pt = clientToGraph(graph, host, evt.clientX, evt.clientY);
+            const grid = graph.getGridSize() || 10;
+            const x1 = snapToGrid(pt.x - 60, grid);
+            const y1 = snapToGrid(pt.y, grid);
+            const x2 = snapToGrid(pt.x + 60, grid);
+            const edgeStyle = buildEdgeCellStyle(defaultEdgeStyleRef.current);
+            if (upMode === "arrow") edgeStyle.endArrow = "classic";
+            graph.getDataModel().beginUpdate();
+            try {
+              const edge = graph.insertEdge({
+                parent: graph.getDefaultParent(),
+                id: crypto.randomUUID(),
+                value: "",
+                source: null,
+                target: null,
+                style: edgeStyle,
+              });
+              const geo = new Geometry(0, 0, 0, 0);
+              geo.relative = true;
+              geo.setTerminalPoint(new Point(x1, y1), true);
+              geo.setTerminalPoint(new Point(x2, y1), false);
+              graph.getDataModel().setGeometry(edge, geo);
+              graph.setSelectionCell(edge);
+            } finally {
+              graph.getDataModel().endUpdate();
+            }
+            onDirtyRef.current?.();
+            return;
+          }
+        }
         if (erasingRef.current) {
           erasingRef.current = false;
           freehandPtsRef.current = [];
@@ -3475,6 +3548,70 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
         height={rulerState.h}
       />
 
+      {arrowDrag ? (() => {
+        const graph = graphRef.current;
+        const scale = graph?.getView().getScale() ?? 1;
+        const tr = graph?.getView().getTranslate() ?? { x: 0, y: 0 };
+        const x1 = (arrowDrag.startGx + tr.x) * scale;
+        const y1 = (arrowDrag.startGy + tr.y) * scale;
+        const x2 = ((arrowDrag.snapPort?.gx ?? arrowDrag.endGx) + tr.x) * scale;
+        const y2 = ((arrowDrag.snapPort?.gy ?? arrowDrag.endGy) + tr.y) * scale;
+        const midX = (x1 + x2) / 2;
+        const midY = (y1 + y2) / 2;
+        const pathD =
+          arrowDrag.dir === "n" || arrowDrag.dir === "s"
+            ? `M ${x1} ${y1} L ${x1} ${midY} L ${x2} ${midY} L ${x2} ${y2}`
+            : `M ${x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${x2} ${y2}`;
+        const pxLen = Math.round(
+          Math.hypot(
+            (arrowDrag.snapPort?.gx ?? arrowDrag.endGx) - arrowDrag.startGx,
+            (arrowDrag.snapPort?.gy ?? arrowDrag.endGy) - arrowDrag.startGy
+          )
+        );
+        return (
+          <div className="pointer-events-none absolute inset-0 z-40">
+            {arrowDrag.snapBody ? (
+              <div
+                className="absolute rounded border-2 border-[#3b82f6] bg-[#3b82f6]/10"
+                style={{
+                  left: (arrowDrag.snapBody.x + tr.x) * scale - 3,
+                  top: (arrowDrag.snapBody.y + tr.y) * scale - 3,
+                  width: arrowDrag.snapBody.w * scale + 6,
+                  height: arrowDrag.snapBody.h * scale + 6,
+                }}
+              />
+            ) : null}
+            {arrowDrag.snapPort ? (
+              <div
+                className="absolute size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#16a34a] bg-[#22c55e]/35"
+                style={{ left: x2, top: y2 }}
+              />
+            ) : null}
+            <svg className="h-full w-full overflow-visible">
+              <defs>
+                <marker id="arrow-drag-head" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+                  <path d="M 0 1 L 8 5 L 0 9 z" fill="#1e293b" />
+                </marker>
+              </defs>
+              <path
+                d={pathD}
+                fill="none"
+                stroke="#1e293b"
+                strokeWidth="1.75"
+                strokeDasharray="4 2"
+                markerEnd="url(#arrow-drag-head)"
+              />
+            </svg>
+            <div
+              className="absolute rounded bg-[#1e293b] px-1.5 py-0.5 text-[10px] font-medium text-white shadow"
+              style={{ left: x2 + 12, top: y2 + 12 }}
+            >
+              {pxLen}
+            </div>
+          </div>
+        );
+      })() : null}
+
       <div
         ref={paperRef}
         className="pointer-events-none absolute left-0 top-0 z-0 shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_8px_24px_rgba(0,0,0,0.08)]"
@@ -3550,37 +3687,202 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
           }}
         >
           {(["n", "e", "s", "w"] as Dir[]).map((dir) => {
+            const isClassic = settings?.uiMode === "classic";
             const pos =
               dir === "n"
-                ? { left: "50%", top: 0, transform: "translate(-50%, -180%)" }
+                ? { left: "50%", top: 0, transform: "translate(-50%, -175%)" }
                 : dir === "s"
-                  ? { left: "50%", top: "100%", transform: "translate(-50%, 80%)" }
+                  ? { left: "50%", top: "100%", transform: "translate(-50%, 75%)" }
                   : dir === "e"
-                    ? { left: "100%", top: "50%", transform: "translate(80%, -50%)" }
-                    : { left: 0, top: "50%", transform: "translate(-180%, -50%)" };
+                    ? { left: "100%", top: "50%", transform: "translate(75%, -50%)" }
+                    : { left: 0, top: "50%", transform: "translate(-175%, -50%)" };
             return (
               <button
                 key={dir}
                 type="button"
-                title="Add connected shape"
-                className="pointer-events-auto absolute flex size-5 items-center justify-center rounded-sm bg-[#93c5fd]/80 text-[10px] text-[#1e3a8a] shadow-sm hover:bg-[#60a5fa]"
+                title="Click: quick insert · Hover: 4 shapes · Drag: draw connector"
+                className={
+                  isClassic
+                    ? "pointer-events-auto absolute flex size-5 items-center justify-center rounded-sm bg-[#93c5fd]/80 text-[10px] text-[#1e3a8a] shadow-sm hover:bg-[#3b82f6] hover:text-white"
+                    : "pointer-events-auto absolute flex size-6 items-center justify-center rounded-full border border-[#cbd5e1] bg-white text-[#475569] shadow-sm transition-colors hover:border-[#1e293b] hover:bg-[#1e293b] hover:text-white"
+                }
                 style={pos}
-                onMouseEnter={() => setPaletteDir(dir)}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  // Direct click on directional arrow clones & connects current shape (draw.io behavior)
+                onMouseEnter={() => {
+                  if (quickInsertDir || arrowDrag) return;
+                  if (arrowHoverTimerRef.current) clearTimeout(arrowHoverTimerRef.current);
+                  arrowHoverTimerRef.current = setTimeout(() => {
+                    setPaletteDir(dir);
+                  }, 420);
+                }}
+                onMouseLeave={() => {
+                  if (arrowHoverTimerRef.current) {
+                    clearTimeout(arrowHoverTimerRef.current);
+                    arrowHoverTimerRef.current = null;
+                  }
+                }}
+                onPointerDown={(downEv) => {
+                  if (downEv.button !== 0) return;
+                  downEv.stopPropagation();
+                  if (arrowHoverTimerRef.current) {
+                    clearTimeout(arrowHoverTimerRef.current);
+                    arrowHoverTimerRef.current = null;
+                  }
                   const graph = graphRef.current;
-                  const src = graph?.getDataModel().getCell(hoverUi.cellId);
-                  const shape = String(src?.getStyle()?.shape ?? "rectangle");
-                  insertConnected(hoverUi.cellId, dir, shape);
+                  const host = hostRef.current;
+                  if (!graph || !host) return;
+                  const srcCell = graph.getDataModel().getCell(hoverUi.cellId);
+                  const srcGeo = srcCell?.getGeometry();
+                  if (!srcCell || !srcGeo) return;
+                  const exitMeta = DIR_EXIT[dir];
+                  const startGx = srcGeo.x + srcGeo.width * exitMeta.exitX;
+                  const startGy = srcGeo.y + srcGeo.height * exitMeta.exitY;
+                  const startCx = downEv.clientX;
+                  const startCy = downEv.clientY;
+                  const targetCellId = hoverUi.cellId;
+                  let dragged = false;
+                  let latestDrag: typeof arrowDrag = null;
+
+                  const onMove = (mv: PointerEvent) => {
+                    if (!dragged && Math.hypot(mv.clientX - startCx, mv.clientY - startCy) < 5) {
+                      return;
+                    }
+                    dragged = true;
+                    setPaletteDir(null);
+                    setQuickInsertDir(null);
+                    const gPt = clientToGraph(graph, host, mv.clientX, mv.clientY);
+                    const scale = graph.getView().getScale() || 1;
+                    const candidates = graph
+                      .getChildCells(graph.getDefaultParent(), true, false)
+                      .filter((c) => c !== srcCell && isConnectableDiagramVertex(c));
+
+                    let snapPort: NonNullable<typeof arrowDrag>["snapPort"] = null;
+                    let snapBody: NonNullable<typeof arrowDrag>["snapBody"] = null;
+                    const portSnapR = 14 / scale;
+
+                    for (const cand of candidates) {
+                      const cGeo = cand.getGeometry();
+                      if (!cGeo) continue;
+                      const ports = getFixedPortTable(cand);
+                      for (const [rx, ry] of ports) {
+                        const px = cGeo.x + cGeo.width * rx;
+                        const py = cGeo.y + cGeo.height * ry;
+                        if (Math.hypot(gPt.x - px, gPt.y - py) <= portSnapR) {
+                          snapPort = {
+                            cellId: cand.getId() || "",
+                            rx,
+                            ry,
+                            gx: px,
+                            gy: py,
+                          };
+                          pinConnectionPoints(graph, cand, { graphX: px, graphY: py });
+                          break;
+                        }
+                      }
+                      if (snapPort) break;
+                      if (
+                        gPt.x >= cGeo.x &&
+                        gPt.x <= cGeo.x + cGeo.width &&
+                        gPt.y >= cGeo.y &&
+                        gPt.y <= cGeo.y + cGeo.height
+                      ) {
+                        snapBody = {
+                          cellId: cand.getId() || "",
+                          x: cGeo.x,
+                          y: cGeo.y,
+                          w: cGeo.width,
+                          h: cGeo.height,
+                        };
+                        pinConnectionPoints(graph, cand, { graphX: gPt.x, graphY: gPt.y });
+                        break;
+                      }
+                    }
+                    if (!snapPort && !snapBody) {
+                      clearConnectionPoints(graph);
+                    }
+
+                    latestDrag = {
+                      cellId: targetCellId,
+                      dir,
+                      startGx,
+                      startGy,
+                      endGx: gPt.x,
+                      endGy: gPt.y,
+                      snapPort,
+                      snapBody,
+                    };
+                    setArrowDrag(latestDrag);
+                  };
+
+                  const onUp = () => {
+                    window.removeEventListener("pointermove", onMove);
+                    window.removeEventListener("pointerup", onUp);
+                    setArrowDrag(null);
+                    clearConnectionPoints(graph);
+                    if (!dragged) {
+                      setPaletteDir(null);
+                      setQuickSearch("");
+                      setQuickInsertDir((cur) => (cur === dir ? null : dir));
+                      return;
+                    }
+                    if (!latestDrag) return;
+                    const parent = graph.getDefaultParent();
+                    const style: CellStyle & Record<string, unknown> = {
+                      ...buildEdgeCellStyle(defaultEdgeStyleRef.current),
+                    };
+                    let targetCell: Cell | null = null;
+                    if (latestDrag.snapPort) {
+                      targetCell = graph.getDataModel().getCell(latestDrag.snapPort.cellId);
+                      style.entryX = latestDrag.snapPort.rx;
+                      style.entryY = latestDrag.snapPort.ry;
+                      style.entryPerimeter = false;
+                      style.diagramFloating = "0";
+                    } else if (latestDrag.snapBody) {
+                      targetCell = graph.getDataModel().getCell(latestDrag.snapBody.cellId);
+                      style.diagramFloating = "1";
+                    }
+                    graph.getDataModel().beginUpdate();
+                    try {
+                      const edge = graph.insertEdge({
+                        parent,
+                        id: crypto.randomUUID(),
+                        value: "",
+                        source: srcCell,
+                        target: targetCell,
+                        style,
+                      });
+                      if (!targetCell) {
+                        const geo = edge.getGeometry()?.clone() ?? new Geometry(0, 0, 0, 0);
+                        geo.relative = true;
+                        geo.setTerminalPoint(new Point(latestDrag.endGx, latestDrag.endGy), false);
+                        graph.getDataModel().setGeometry(edge, geo);
+                      }
+                      graph.setSelectionCell(edge);
+                    } finally {
+                      graph.getDataModel().endUpdate();
+                    }
+                    onDirtyRef.current?.();
+                  };
+
+                  window.addEventListener("pointermove", onMove);
+                  window.addEventListener("pointerup", onUp);
                 }}
               >
-                {dir === "n" ? "▲" : dir === "s" ? "▼" : dir === "e" ? "▶" : "◀"}
+                {isClassic ? (
+                  dir === "n" ? "▲" : dir === "s" ? "▼" : dir === "e" ? "▶" : "◀"
+                ) : dir === "n" ? (
+                  <ChevronUp className="size-3.5" />
+                ) : dir === "s" ? (
+                  <ChevronDown className="size-3.5" />
+                ) : dir === "e" ? (
+                  <ChevronRight className="size-3.5" />
+                ) : (
+                  <ChevronLeft className="size-3.5" />
+                )}
               </button>
             );
           })}
 
-          {paletteDir && toolModeUi === "select" && (
+          {paletteDir && !quickInsertDir && toolModeUi === "select" && (
             <div
               className="pointer-events-auto absolute z-30 flex items-start gap-1"
               style={
@@ -3595,15 +3897,20 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
                 setPaletteHover(null);
               }}
             >
-              <div className="flex flex-col gap-0.5 rounded-md border border-[#cbd5e1] bg-[#f1f5f9] p-1 shadow-md">
+              <div
+                className={cn(
+                  "flex gap-0.5 rounded-md border border-[#cbd5e1] bg-white p-1 shadow-md",
+                  settings?.uiMode === "classic" ? "flex-col bg-[#f1f5f9]" : "flex-row"
+                )}
+              >
                 {QUICK_SHAPES.map((s) => (
                   <button
                     key={s.id}
                     type="button"
                     title={s.label}
                     className={cn(
-                      "flex size-7 items-center justify-center rounded text-sm text-[#334155] hover:bg-white",
-                      paletteHover === s.id && "bg-white ring-1 ring-[#94a3b8]"
+                      "flex size-7 items-center justify-center rounded p-0.5 hover:bg-[#eff6ff]",
+                      paletteHover === s.id && "bg-[#eff6ff] ring-1 ring-[#3b82f6]"
                     )}
                     onMouseEnter={() => setPaletteHover(s.id)}
                     onClick={(e) => {
@@ -3611,15 +3918,69 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
                       insertConnected(hoverUi.cellId, paletteDir, s.shape);
                     }}
                   >
-                    {s.preview}
+                    <svg viewBox="0 0 36 36" className="size-5">
+                      <ShapeThumb preview={s.preview} fill="#ffffff" stroke="#334155" />
+                    </svg>
                   </button>
                 ))}
               </div>
-              {paletteHover && (
-                <div className="flex size-14 items-center justify-center rounded-md border border-[#cbd5e1] bg-[#f8fafc] text-2xl text-[#64748b] shadow-md">
-                  {QUICK_SHAPES.find((s) => s.id === paletteHover)?.preview}
-                </div>
-              )}
+            </div>
+          )}
+
+          {quickInsertDir && toolModeUi === "select" && (
+            <div
+              className="pointer-events-auto absolute z-30 w-[168px] rounded-lg border border-[#cbd5e1] bg-white p-2 shadow-xl"
+              style={
+                quickInsertDir === "e"
+                  ? { left: "100%", top: "50%", transform: "translate(28px, -50%)" }
+                  : quickInsertDir === "w"
+                    ? { right: "100%", top: "50%", transform: "translate(-28px, -50%)" }
+                    : quickInsertDir === "n"
+                      ? { left: "50%", bottom: "100%", transform: "translate(-50%, -28px)" }
+                      : { left: "50%", top: "100%", transform: "translate(-50%, 28px)" }
+              }
+              onMouseDown={(e) => e.stopPropagation()}
+            >
+              <div className="mb-1.5 flex items-center gap-1 rounded border border-[#cbd5e1] bg-[#f8fafc] px-1.5 py-1">
+                <Search className="size-3 shrink-0 text-[#64748b]" />
+                <input
+                  value={quickSearch}
+                  onChange={(e) => setQuickSearch(e.target.value)}
+                  placeholder="Search Shapes"
+                  autoFocus
+                  className="w-full bg-transparent text-[11px] text-[#0f172a] outline-none placeholder:text-[#94a3b8]"
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setQuickInsertDir(null);
+                  }}
+                />
+              </div>
+              <div className="grid grid-cols-4 gap-1">
+                {allShapes()
+                  .filter(
+                    (s) =>
+                      !quickSearch.trim() ||
+                      s.label.toLowerCase().includes(quickSearch.toLowerCase()) ||
+                      s.shape.toLowerCase().includes(quickSearch.toLowerCase())
+                  )
+                  .slice(0, 16)
+                  .map((s) => (
+                    <button
+                      key={`${s.category}-${s.id}`}
+                      type="button"
+                      title={s.label}
+                      className="flex size-8 items-center justify-center rounded border border-transparent hover:border-[#93c5fd] hover:bg-[#eff6ff]"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        insertConnected(hoverUi.cellId, quickInsertDir, s.shape);
+                        setQuickInsertDir(null);
+                      }}
+                    >
+                      <svg viewBox="0 0 36 36" className="size-6">
+                        <ShapeThumb preview={s.preview} fill="#ffffff" stroke="#334155" />
+                      </svg>
+                    </button>
+                  ))}
+              </div>
             </div>
           )}
         </div>

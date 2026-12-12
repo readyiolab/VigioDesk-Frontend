@@ -2,14 +2,41 @@ import { describe, expect, it } from "vitest";
 import {
   applyDataPlaceholders,
   cellValueToDisplay,
+  diagramEdgeSchema,
   emptyPage,
   encodeCellValue,
   parseCellValue,
 } from "./model";
+import { getFixedPortTable } from "./connectionSetup";
 import { fromCsvRows, fromTextOutline, isDrawioFile } from "./fromDrawio";
 import { applyPaletteToPage, applyThemeToPage, getTheme } from "./themes";
 
 describe("diagram model metadata & placeholders", () => {
+  it("validates dangling edges with sourcePoint/targetPoint in diagramEdgeSchema", () => {
+    const dangling = diagramEdgeSchema.parse({
+      id: "e1",
+      source: "n1",
+      target: "",
+      targetPoint: [320, 180],
+    });
+    expect(dangling.target).toBe("");
+    expect(dangling.targetPoint).toEqual([320, 180]);
+
+    const free = diagramEdgeSchema.parse({
+      id: "e2",
+      sourcePoint: [40, 40],
+      targetPoint: [160, 40],
+    });
+    expect(free.source).toBe("");
+    expect(free.target).toBe("");
+  });
+
+  it("provides 16 fixed ports on rectangles and 8 on diamonds", () => {
+    const rectCell = { getStyle: () => ({ shape: "rectangle" }) } as never;
+    const diamondCell = { getStyle: () => ({ shape: "rhombus" }) } as never;
+    expect(getFixedPortTable(rectCell)).toHaveLength(16);
+    expect(getFixedPortTable(diamondCell)).toHaveLength(8);
+  });
   it("replaces %key% placeholders in labels and leaves unknown tokens untouched", () => {
     const out = applyDataPlaceholders("%service% (%env%) - %missing%", {
       service: "Auth API",

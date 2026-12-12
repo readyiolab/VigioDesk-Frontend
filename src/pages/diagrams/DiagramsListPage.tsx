@@ -112,13 +112,25 @@ export default function DiagramsListPage() {
 
   const createFolder = async () => {
     if (!newFolder.trim()) return;
-    await folderMutation.mutateAsync(newFolder.trim());
-    setNewFolder("");
+    try {
+      await folderMutation.mutateAsync(newFolder.trim());
+      setNewFolder("");
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "Could not create folder");
+    }
   };
 
   const remove = async (id: string) => {
     if (!confirm("Delete this diagram?")) return;
-    await deleteMutation.mutateAsync(id);
+    try {
+      await deleteMutation.mutateAsync(id);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Could not delete diagram";
+      toast.error(msg);
+      if (/not found/i.test(msg)) {
+        void listQuery.refetch();
+      }
+    }
   };
 
   return (

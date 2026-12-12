@@ -1,26 +1,31 @@
 import {
   ConnectionConstraint,
+  EllipseShape,
   ImageBox,
   InternalMouseEvent,
   Point,
+  Rectangle,
   type Cell,
   type CellState,
   type Graph,
+  type Shape,
 } from "@maxgraph/core";
 import { parseCellValue } from "./model";
 
-/** How many evenly-spaced ports to show around each shape perimeter (draw.io-dense). */
-const PERIMETER_SAMPLE_COUNT = 24;
-
-const CONNECTION_DOT_SVG = encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8">' +
-    '<circle cx="4" cy="4" r="3.25" fill="#3b82f6" stroke="#ffffff" stroke-width="1.25"/>' +
+/** Crisp cyan `x` crosshair port icon matching app.diagrams.net. */
+const CONNECTION_CROSS_SVG = encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9" viewBox="0 0 9 9">' +
+    '<path d="M1.5 1.5 L7.5 7.5 M7.5 1.5 L1.5 7.5" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>' +
+    '<path d="M1.75 1.75 L7.25 7.25 M7.25 1.75 L1.75 7.25" stroke="#00a8ff" stroke-width="1.5" stroke-linecap="round"/>' +
     "</svg>"
 );
-const CONNECTION_DOT_URI = `data:image/svg+xml,${CONNECTION_DOT_SVG}`;
+const CONNECTION_CROSS_URI = `data:image/svg+xml,${CONNECTION_CROSS_SVG}`;
 
 type ConnectionHandlerPlugin = {
   constraintHandler?: ConstraintHandlerLike;
+  outlineConnect?: boolean;
+  livePreview?: boolean;
+  marker?: { validColor?: string; invalidColor?: string };
   insertEdge?: (
     parent: Cell,
     id: string,
@@ -37,6 +42,7 @@ type ConstraintHandlerLike = {
   highlightColor: string;
   enabled: boolean;
   currentFocus: { cell: Cell } | null;
+  createHighlightShape?: () => Shape;
   setFocus: (me: InternalMouseEvent, state: CellState | null, source: boolean) => void;
   update: (
     me: InternalMouseEvent,
@@ -60,85 +66,99 @@ export type PinConnectionOptions = {
   evt?: MouseEvent;
 };
 
-/** Relative coords on the unit bounding box for a point at parameter t ∈ [0, 1) along the perimeter. */
-function perimeterParamToRelative(t: number): { x: number; y: number } {
-  const seg = Math.floor(t * 4);
-  const u = t * 4 - seg;
-  switch (seg) {
-    case 0:
-      return { x: u, y: 0 };
-    case 1:
-      return { x: 1, y: u };
-    case 2:
-      return { x: 1 - u, y: 1 };
-    default:
-      return { x: 0, y: 1 - u };
-  }
-}
+/** 16 fixed ports on rectangle/rounded/container shapes (draw.io exact): 4 corners + 3 per side. */
+const RECT_PORTS: ReadonlyArray<readonly [number, number, string]> = [
+  [0.25, 0, "n1"],
+  [0.5, 0, "n2"],
+  [0.75, 0, "n3"],
+  [1, 0, "ne"],
+  [1, 0.25, "e1"],
+  [1, 0.5, "e2"],
+  [1, 0.75, "e3"],
+  [1, 1, "se"],
+  [0.75, 1, "s3"],
+  [0.5, 1, "s2"],
+  [0.25, 1, "s1"],
+  [0, 1, "sw"],
+  [0, 0.75, "w3"],
+  [0, 0.5, "w2"],
+  [0, 0.25, "w1"],
+  [0, 0, "nw"],
+];
 
-function constraintNear(
-  constraints: ConnectionConstraint[],
-  point: Point,
-  threshold = 0.06
-): boolean {
-  return constraints.some((c) => {
-    if (!c.point) return false;
-    const dx = c.point.x - point.x;
-    const dy = c.point.y - point.y;
-    return dx * dx + dy * dy < threshold * threshold;
-  });
-}
+/** 8 fixed ports on diamond/rhombus (draw.io exact): 4 vertices + 4 edge midpoints. */
+const DIAMOND_PORTS: ReadonlyArray<readonly [number, number, string]> = [
+  [0.5, 0, "n"],
+  [0.75, 0.25, "ne"],
+  [1, 0.5, "e"],
+  [0.75, 0.75, "se"],
+  [0.5, 1, "s"],
+  [0.25, 0.75, "sw"],
+  [0, 0.5, "w"],
+  [0.25, 0.25, "nw"],
+];
 
-/** Hover context used to place a cursor-aligned port anywhere on the perimeter. */
+/** 8 fixed ports around an ellipse perimeter (N, NE, E, SE, S, SW, W, NW). */
+const D = Number((0.5 * Math.SQRT1_2).toFixed(4));
+const ELLIPSE_PORTS: ReadonlyArray<readonly [number, number, string]> = [
+  [0.5, 0, "n"],
+  [0.5 + D, 0.5 - D, "ne"],
+  [1, 0.5, "e"],
+  [0.5 + D, 0.5 + D, "se"],
+  [0.5, 1, "s"],
+  [0.5 - D, 0.5 + D, "sw"],
+  [0, 0.5, "w"],
+  [0.5 - D, 0.5 - D, "nw"],
+];
+
+/** 6 fixed ports on upright triangle: 3 corners + 3 side midpoints. */
+const TRIANGLE_PORTS: ReadonlyArray<readonly [number, number, string]> = [
+  [0.5, 0, "n"],
+  [0.75, 0.5, "ne"],
+  [1, 1, "se"],
+  [0.5, 1, "s"],
+  [0, 1, "sw"],
+  [0.25, 0.5, "nw"],
+];
+
+/** Hover context used to place optional cursor-aligned port on non-standard shapes. */
 let hoverContext: { cellId: string; graphX: number; graphY: number } | null = null;
 let pinnedCellId: string | null = null;
 let pinnedMouse = { x: NaN, y: NaN };
 
-function buildPerimeterConstraints(
-  graph: Graph,
-  terminal: CellState,
-  source: boolean
-): ConnectionConstraint[] {
-  const constraints: ConnectionConstraint[] = [];
+/** Module-level flag read by buildShapeConstraints. */
+let snapToPointActive = false;
 
-  for (let i = 0; i < PERIMETER_SAMPLE_COUNT; i += 1) {
-    const { x, y } = perimeterParamToRelative(i / PERIMETER_SAMPLE_COUNT);
-    constraints.push(new ConnectionConstraint(new Point(x, y), true, `s${i}`));
-  }
-
-  // Floating mode: add a cursor-aligned perimeter port. Snap-to-point skips this.
-  if (
-    !snapToPointActive &&
-    hoverContext &&
-    hoverContext.cellId === (terminal.cell.getId() || "") &&
-    Number.isFinite(hoverContext.graphX) &&
-    Number.isFinite(hoverContext.graphY)
-  ) {
-    const me = new InternalMouseEvent(new MouseEvent("mousemove"), terminal);
-    me.graphX = hoverContext.graphX;
-    me.graphY = hoverContext.graphY;
-    const outline = graph.getOutlineConstraint(
-      new Point(hoverContext.graphX, hoverContext.graphY),
-      terminal,
-      me
-    );
-    if (outline?.point && !constraintNear(constraints, outline.point)) {
-      constraints.push(
-        new ConnectionConstraint(
-          new Point(outline.point.x, outline.point.y),
-          true,
-          "cursor"
-        )
-      );
-    }
-  }
-
-  void source;
-  return constraints;
+export function getFixedPortTable(cell: Cell): ReadonlyArray<readonly [number, number, string]> {
+  const style = (cell.getStyle() ?? {}) as Record<string, unknown>;
+  const shape = String(style.shape ?? "").toLowerCase();
+  if (shape.includes("rhombus") || shape.includes("diamond")) return DIAMOND_PORTS;
+  if (shape.includes("ellipse") || shape.includes("circle") || shape === "cloud") return ELLIPSE_PORTS;
+  if (shape.includes("triangle")) return TRIANGLE_PORTS;
+  return RECT_PORTS;
 }
 
-/** Module-level flag read by buildPerimeterConstraints. */
-let snapToPointActive = false;
+function buildShapeConstraints(
+  _graph: Graph,
+  terminal: CellState,
+  _source: boolean
+): ConnectionConstraint[] {
+  return getFixedPortTable(terminal.cell).map(
+    ([x, y, name]) => new ConnectionConstraint(new Point(x, y), true, name)
+  );
+}
+
+function patchConstraintHandler(ch: ConstraintHandlerLike | null | undefined) {
+  if (!ch) return;
+  ch.pointImage = new ImageBox(CONNECTION_CROSS_URI, 9, 9);
+  ch.highlightColor = "#22c55e";
+  // Render a bright translucent green circular halo over hovered/snapped `x` ports (draw.io exact).
+  ch.createHighlightShape = () => {
+    const hl = new EllipseShape(new Rectangle(), "#22c55e", "#16a34a", 1.5);
+    hl.opacity = 38;
+    return hl;
+  };
+}
 
 export function isConnectableDiagramVertex(cell: Cell | null): cell is Cell {
   if (!cell?.isVertex() || !cell.isConnectable()) return false;
@@ -228,13 +248,80 @@ export function configureGraphConnections(graph: Graph, opts: ConnectionSetupOpt
     if (!opts.connectionPointsEnabled()) return null;
     if (!terminal?.cell || !isConnectableDiagramVertex(terminal.cell)) return null;
     snapToPointActive = Boolean(opts.snapToPoint?.());
-    return buildPerimeterConstraints(graph, terminal, source);
+    void snapToPointActive;
+    return buildShapeConstraints(graph, terminal, source);
   };
 
   const connectionHandler = getConnectionHandler(graph);
-  const constraintHandler = connectionHandler?.constraintHandler;
-  if (constraintHandler) {
-    constraintHandler.pointImage = new ImageBox(CONNECTION_DOT_URI, 8, 8);
-    constraintHandler.highlightColor = "#93c5fd";
+  if (connectionHandler) {
+    connectionHandler.outlineConnect = true;
+    connectionHandler.livePreview = true;
+    if (connectionHandler.marker) {
+      connectionHandler.marker.validColor = "#3b82f6";
+    }
+    patchConstraintHandler(connectionHandler.constraintHandler);
   }
+
+  // Style EdgeHandler terminal handles (fixed = green, floating = blue ring, free = solid blue)
+  const baseCreateEdgeHandler = graph.createEdgeHandler.bind(graph);
+  graph.createEdgeHandler = (state, edgeStyle) => {
+    const handler = baseCreateEdgeHandler(state, edgeStyle);
+    handler.outlineConnect = true;
+    if (handler.marker) {
+      handler.marker.validColor = "#3b82f6";
+    }
+    patchConstraintHandler(handler.constraintHandler as unknown as ConstraintHandlerLike);
+
+    const baseRedrawHandles = handler.redrawHandles.bind(handler);
+    handler.redrawHandles = () => {
+      baseRedrawHandles();
+      const bends = handler.bends;
+      if (bends?.length) {
+        const edge = handler.state.cell;
+        const style = (edge.getStyle() ?? {}) as Record<string, unknown>;
+        const styleTerminalBend = (bendIdx: number, isSource: boolean) => {
+          const b = bends[bendIdx];
+          if (!b) return;
+          const terminal = edge.getTerminal(isSource);
+          if (!terminal) {
+            // Free / dangling terminal -> solid blue dot
+            b.fill = "#2563eb";
+            b.stroke = "#ffffff";
+            b.strokeWidth = 1.5;
+          } else {
+            const hasFixed = isSource
+              ? style.exitX !== undefined && style.exitY !== undefined
+              : style.entryX !== undefined && style.entryY !== undefined;
+            if (hasFixed) {
+              // Fixed perimeter port -> green circle
+              b.fill = "#22c55e";
+              b.stroke = "#ffffff";
+              b.strokeWidth = 1.5;
+            } else {
+              // Floating perimeter terminal -> blue ring
+              b.fill = "#ffffff";
+              b.stroke = "#2563eb";
+              b.strokeWidth = 2;
+            }
+          }
+          b.redraw();
+        };
+        styleTerminalBend(0, true);
+        if (bends.length > 1) {
+          styleTerminalBend(bends.length - 1, false);
+        }
+      }
+      if (handler.virtualBends?.length) {
+        for (const vb of handler.virtualBends) {
+          if (!vb) continue;
+          vb.fill = "#60a5fa";
+          vb.stroke = "#2563eb";
+          vb.strokeWidth = 1;
+          vb.opacity = 45;
+          vb.redraw();
+        }
+      }
+    };
+    return handler;
+  };
 }

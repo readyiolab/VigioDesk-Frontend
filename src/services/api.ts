@@ -515,10 +515,9 @@ function putBlobToUrl(
 
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) {
-        const etag =
-          xhr.getResponseHeader("ETag") ||
-          xhr.getResponseHeader("etag") ||
-          `"part-${Date.now()}"`;
+        const rawHeaders = xhr.getAllResponseHeaders() || "";
+        const etagMatch = /^etag:\s*(.+)$/im.exec(rawHeaders);
+        const etag = etagMatch?.[1]?.trim() || `"part-${Date.now()}"`;
         resolve(etag);
       } else {
         reject(new Error(`Failed to upload to cloud storage. Status: ${xhr.status}`));

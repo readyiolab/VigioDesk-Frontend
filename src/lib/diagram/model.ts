@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Cell, CellStyle, Graph } from "@maxgraph/core";
+import { Geometry, Point, type Cell, type CellStyle, type Graph } from "@maxgraph/core";
 import { CUSTOM_SHAPE } from "./customShapes";
 
 export const nodeStyleSchema = z.object({
@@ -132,8 +132,10 @@ export const diagramNodeSchema = z.object({
 
 export const diagramEdgeSchema = z.object({
   id: z.string().min(1),
-  source: z.string().min(1),
-  target: z.string().min(1),
+  source: z.string().default(""),
+  target: z.string().default(""),
+  sourcePoint: z.tuple([z.number(), z.number()]).optional(),
+  targetPoint: z.tuple([z.number(), z.number()]).optional(),
   label: z.string().optional().default(""),
   style: edgeStyleSchema.optional(),
   tooltip: z.string().optional(),
@@ -871,26 +873,37 @@ export function toMaxGraph(graph: Graph, page: DiagramPage): void {
     }
 
     for (const edge of page.edges) {
-      const source = byId.get(edge.source);
-      const target = byId.get(edge.target);
-      if (!source || !target) continue;
+      const source = edge.source ? byId.get(edge.source) : undefined;
+      const target = edge.target ? byId.get(edge.target) : undefined;
+      if (!source && !edge.sourcePoint && !target && !edge.targetPoint) continue;
+      if (edge.source && !source && !edge.sourcePoint) continue;
+      if (edge.target && !target && !edge.targetPoint) continue;
       const cell = graph.insertEdge({
         parent,
         id: edge.id,
         value: edge.label ?? "",
-        source,
-        target,
+        source: source ?? null,
+        target: target ?? null,
         style: edgeToCellStyle(edge),
       });
       cell.setId(edge.id);
+      const geo = (cell.getGeometry()?.clone() ?? new Geometry(0, 0, 0, 0));
+      geo.relative = true;
+      let geoDirty = false;
+      if (!source && edge.sourcePoint) {
+        geo.setTerminalPoint(new Point(edge.sourcePoint[0], edge.sourcePoint[1]), true);
+        geoDirty = true;
+      }
+      if (!target && edge.targetPoint) {
+        geo.setTerminalPoint(new Point(edge.targetPoint[0], edge.targetPoint[1]), false);
+        geoDirty = true;
+      }
       const pts = edge.style?.points;
       if (pts?.length) {
-        const geo = cell.getGeometry()?.clone();
-        if (geo) {
-          geo.points = pts.map(([x, y]) => ({ x, y } as never));
-          cell.setGeometry(geo);
-        }
+        geo.points = pts.map(([x, y]) => new Point(x, y));
+        geoDirty = true;
       }
+      if (geoDirty) cell.setGeometry(geo);
     }
   } finally {
     model.endUpdate();
@@ -1018,7 +1031,10 @@ function vertexToNode(graph: Graph, cell: Cell, defaultParent: Cell): DiagramNod
 function edgeToDiagramEdge(cell: Cell): DiagramEdge | null {
   const source = cell.getTerminal(true);
   const target = cell.getTerminal(false);
-  if (!source || !target) return null;
+  const geo = cell.getGeometry();
+  const srcPt = !source ? geo?.getTerminalPoint(true) : null;
+  const tgtPt = !target ? geo?.getTerminalPoint(false) : null;
+  if ((!source && !srcPt) || (!target && !tgtPt)) return null;
   const style = cell.getStyle() ?? {};
   // An absent edgeStyle means the cell inherits the stylesheet default, which is
   // orthogonal. Only an explicit "none" is straight.
@@ -1027,14 +1043,15 @@ function edgeToDiagramEdge(cell: Cell): DiagramEdge | null {
   if (es === "none") edgeStyle = "straight";
   else if (es.includes("entityRelation")) edgeStyle = "entityRelation";
   else if (es.includes("elbow")) edgeStyle = "elbow";
-  const geo = cell.getGeometry();
   const points =
     geo?.points?.map((p) => [p.x, p.y] as [number, number]).filter(Boolean) ?? undefined;
   const styleRec = style as Record<string, unknown>;
   return {
     id: cell.getId() || crypto.randomUUID(),
-    source: source.getId() || "",
-    target: target.getId() || "",
+    source: source?.getId() || "",
+    target: target?.getId() || "",
+    ...(srcPt ? { sourcePoint: [srcPt.x, srcPt.y] as [number, number] } : {}),
+    ...(tgtPt ? { targetPoint: [tgtPt.x, tgtPt.y] as [number, number] } : {}),
     label: String(cell.getValue() ?? ""),
     style: {
       stroke: style.strokeColor as string | undefined,
