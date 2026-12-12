@@ -26,6 +26,19 @@ type Props = {
   /** Viewport (fixed) coordinates of the selection box. */
   x: number;
   y: number;
+  isEdge?: boolean;
+  fillColor?: string;
+  strokeColor?: string;
+  onFillColor?: (c: string) => void;
+  onStrokeColor?: (c: string) => void;
+  onEditText?: () => void;
+  onToFront?: () => void;
+  onToBack?: () => void;
+  onCopyStyle?: () => void;
+  onPasteStyle?: () => void;
+  onToggleShadow?: () => void;
+  onToggleSketch?: () => void;
+  onRoutingChange?: (routing: "orthogonal" | "straight" | "curved" | "elbow") => void;
   onConnect?: () => void;
   onDuplicate?: () => void;
   onStyle?: () => void;
@@ -51,6 +64,19 @@ export function SelectionToolbar({
   visible,
   x,
   y,
+  isEdge = false,
+  fillColor = "#dae8fc",
+  strokeColor = "#6c8ebf",
+  onFillColor,
+  onStrokeColor,
+  onEditText,
+  onToFront,
+  onToBack,
+  onCopyStyle,
+  onPasteStyle,
+  onToggleShadow,
+  onToggleSketch,
+  onRoutingChange,
   onConnect,
   onDuplicate,
   onStyle,
@@ -88,10 +114,66 @@ export function SelectionToolbar({
         style={{ left, top }}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <Tb label="Connect" onClick={onConnect}>
-          <Link2 className="size-3.5" />
-          <span className="text-[11px]">Connect</span>
-        </Tb>
+        {onStrokeColor ? (
+          <label
+            title="Line color"
+            className="flex h-7 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[11px] text-[#334155] hover:bg-[#eef2f7]"
+          >
+            <span
+              className="size-3.5 rounded-full border-2 bg-white"
+              style={{ borderColor: strokeColor === "none" ? "#94a3b8" : strokeColor }}
+            />
+            <span className="hidden sm:inline">Line</span>
+            <input
+              type="color"
+              value={strokeColor.startsWith("#") ? strokeColor : "#6c8ebf"}
+              onChange={(e) => onStrokeColor(e.target.value)}
+              className="sr-only"
+            />
+          </label>
+        ) : null}
+
+        {!isEdge && onFillColor ? (
+          <label
+            title="Fill color"
+            className="flex h-7 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[11px] text-[#334155] hover:bg-[#eef2f7]"
+          >
+            <span
+              className="size-3.5 rounded border border-[#94a3b8]"
+              style={{ background: fillColor === "none" ? "#ffffff" : fillColor }}
+            />
+            <span className="hidden sm:inline">Fill</span>
+            <input
+              type="color"
+              value={fillColor.startsWith("#") ? fillColor : "#dae8fc"}
+              onChange={(e) => onFillColor(e.target.value)}
+              className="sr-only"
+            />
+          </label>
+        ) : null}
+
+        {isEdge && onRoutingChange ? (
+          <select
+            title="Connector routing"
+            onChange={(e) =>
+              onRoutingChange(e.target.value as "orthogonal" | "straight" | "curved" | "elbow")
+            }
+            defaultValue="orthogonal"
+            className="h-7 rounded-md border border-[#e2e8f0] bg-white px-1.5 text-[11px] text-[#334155]"
+          >
+            <option value="orthogonal">Orthogonal</option>
+            <option value="straight">Straight</option>
+            <option value="curved">Curved</option>
+            <option value="elbow">Elbow</option>
+          </select>
+        ) : null}
+
+        {!isEdge ? (
+          <Tb label="Connect" onClick={onConnect}>
+            <Link2 className="size-3.5" />
+            <span className="hidden text-[11px] sm:inline">Connect</span>
+          </Tb>
+        ) : null}
 
         <div className="relative">
           <Tb
@@ -180,7 +262,77 @@ export function SelectionToolbar({
             <span className="text-[11px]">More</span>
           </Tb>
           {moreOpen ? (
-            <div className="absolute right-0 top-full z-[210] mt-1 w-36 rounded-lg border border-[#cfd8e3] bg-white p-1 shadow-lg">
+            <div className="absolute right-0 top-full z-[210] mt-1 w-44 rounded-lg border border-[#cfd8e3] bg-white p-1 shadow-lg">
+              {onEditText ? (
+                <MoreItem
+                  icon={<span className="w-3.5 text-center text-[11px] font-bold">T</span>}
+                  label="Edit text (F2)"
+                  onClick={() => {
+                    onEditText();
+                    setMoreOpen(false);
+                  }}
+                />
+              ) : null}
+              {onToggleSketch ? (
+                <MoreItem
+                  icon={<span className="w-3.5 text-center text-[11px]">~</span>}
+                  label="Toggle Sketch"
+                  onClick={() => {
+                    onToggleSketch();
+                    setMoreOpen(false);
+                  }}
+                />
+              ) : null}
+              {onToggleShadow ? (
+                <MoreItem
+                  icon={<span className="w-3.5 text-center text-[11px]">❐</span>}
+                  label="Toggle Shadow"
+                  onClick={() => {
+                    onToggleShadow();
+                    setMoreOpen(false);
+                  }}
+                />
+              ) : null}
+              {onToFront ? (
+                <MoreItem
+                  icon={<span className="w-3.5 text-center text-[11px]">↑</span>}
+                  label="To front"
+                  onClick={() => {
+                    onToFront();
+                    setMoreOpen(false);
+                  }}
+                />
+              ) : null}
+              {onToBack ? (
+                <MoreItem
+                  icon={<span className="w-3.5 text-center text-[11px]">↓</span>}
+                  label="To back"
+                  onClick={() => {
+                    onToBack();
+                    setMoreOpen(false);
+                  }}
+                />
+              ) : null}
+              {onCopyStyle ? (
+                <MoreItem
+                  icon={<Palette className="size-3.5" />}
+                  label="Copy style"
+                  onClick={() => {
+                    onCopyStyle();
+                    setMoreOpen(false);
+                  }}
+                />
+              ) : null}
+              {onPasteStyle ? (
+                <MoreItem
+                  icon={<Palette className="size-3.5" />}
+                  label="Paste style"
+                  onClick={() => {
+                    onPasteStyle();
+                    setMoreOpen(false);
+                  }}
+                />
+              ) : null}
               <MoreItem
                 icon={<Boxes className="size-3.5" />}
                 label="Group"

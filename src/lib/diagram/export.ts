@@ -99,8 +99,9 @@ async function rasterizeSvgString(
   svg: string,
   w: number,
   h: number,
-  opts?: { transparent?: boolean }
+  opts?: { transparent?: boolean; background?: string; mime?: "image/png" | "image/jpeg" | "image/webp" }
 ): Promise<Blob> {
+  const mime = opts?.mime ?? "image/png";
   const img = new Image();
   const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
   try {
@@ -113,15 +114,19 @@ async function rasterizeSvgString(
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext("2d")!;
-    if (!opts?.transparent) {
-      ctx.fillStyle = "#ffffff";
+    if (!opts?.transparent || mime === "image/jpeg") {
+      ctx.fillStyle = opts?.background ?? "#ffffff";
       ctx.fillRect(0, 0, w, h);
     } else {
       ctx.clearRect(0, 0, w, h);
     }
     ctx.drawImage(img, 0, 0, w, h);
     return await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("PNG encode failed"))), "image/png");
+      canvas.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error("Image encode failed"))),
+        mime,
+        0.92
+      );
     });
   } finally {
     URL.revokeObjectURL(url);
@@ -162,7 +167,7 @@ async function rasterizeViaHtmlWrapper(
 export async function exportPng(
   graph: Graph,
   scale = 2,
-  opts?: { transparent?: boolean }
+  opts?: { transparent?: boolean; background?: string; mime?: "image/png" | "image/jpeg" | "image/webp" }
 ): Promise<Blob> {
   const bounds = graph.getGraphBounds();
   const pad = 20;
@@ -182,6 +187,30 @@ export async function exportPng(
       return await rasterizeSvgString(exportSvg(graph, { flattenHtml: true }), w, h, opts);
     }
   }
+}
+
+export function exportHtmlViewer(graph: Graph, title = "Diagram"): string {
+  const svg = exportSvg(graph, { flattenHtml: true });
+  const safeTitle = title.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>${safeTitle}</title>
+<style>
+  html,body{margin:0;height:100%;font-family:system-ui,-apple-system,sans-serif;background:#f1f5f9;display:flex;flex-direction:column}
+  header{display:flex;align-items:center;justify-content:space-between;padding:8px 16px;background:#fff;border-bottom:1px solid #cbd5e1;font-size:13px;font-weight:600;color:#0f172a}
+  main{flex:1;overflow:auto;display:flex;align-items:center;justify-content:center;padding:24px}
+  .sheet{background:#fff;border-radius:8px;box-shadow:0 4px 20px rgba(0,0,0,.08);padding:16px;transform-origin:center}
+  button{padding:4px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer;font-size:12px}
+</style>
+</head>
+<body>
+<header><span>${safeTitle}</span><div><button onclick="z(0.8)">-</button> <button onclick="z(1,true)">100%</button> <button onclick="z(1.25)">+</button></div></header>
+<main><div class="sheet" id="s">${svg}</div></main>
+<script>let sc=1;function z(f,abs){sc=abs?f:Math.max(.2,Math.min(4,sc*f));document.getElementById('s').style.transform='scale('+sc+')';}</script>
+</body>
+</html>`;
 }
 
 /** Wait for layout/paint so multi-page capture is stable. */

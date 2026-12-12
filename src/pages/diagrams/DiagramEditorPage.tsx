@@ -14,6 +14,17 @@ import {
   isTypingTarget,
 } from "@/components/diagrams/DiagramToolsContext";
 import { MenuBar } from "@/components/diagrams/MenuBar";
+import { FusionTopBar, type MenuItemDef } from "@/components/diagrams/FusionTopBar";
+import type { FormatTab } from "@/components/diagrams/FormatPanel";
+import type { ContextAction } from "@/components/diagrams/CanvasContextMenu";
+import { ExportDialog } from "@/components/diagrams/ExportDialog";
+import { TemplateGalleryModal } from "@/components/diagrams/TemplateGalleryModal";
+import {
+  CommandPaletteDialog,
+  EditGeometryDialog,
+  EditStyleDialog,
+  type CommandAction,
+} from "@/components/diagrams/EditPropertyDialogs";
 import { AiChatPanel } from "@/components/diagrams/AiChatPanel";
 import { AnalyzePanel } from "@/components/diagrams/AnalyzePanel";
 import { VersionHistoryPanel } from "@/components/diagrams/VersionHistoryPanel";
@@ -32,7 +43,7 @@ import {
   type DiagramSettings,
   type ThemeId,
 } from "@/lib/diagram/model";
-import type { ShapeDef } from "@/lib/diagram/shapes";
+import { allShapes, type ShapeDef } from "@/lib/diagram/shapes";
 import {
   downloadBlob,
   exportPdf,
@@ -42,9 +53,20 @@ import {
   printSvg,
   waitForGraphPaint,
 } from "@/lib/diagram/export";
-import { applyThemeToPage, getTheme } from "@/lib/diagram/themes";
+import {
+  applyPaletteToPage,
+  applyThemeToPage,
+  DIAGRAM_STYLE_THEMES,
+  getTheme,
+  THEMES,
+} from "@/lib/diagram/themes";
 import { analyzePageLocal } from "@/lib/diagram/analyzeLocal";
-import { fromDrawioXml, isDrawioFile } from "@/lib/diagram/fromDrawio";
+import {
+  fromCsvRows,
+  fromDrawioXmlAsync,
+  fromTextOutline,
+  isDrawioFile,
+} from "@/lib/diagram/fromDrawio";
 import { downloadDrawio } from "@/lib/diagram/toDrawio";
 import { FindReplaceDialog } from "@/components/diagrams/FindReplaceDialog";
 import { PresenceCursors } from "@/components/diagrams/PresenceCursors";
@@ -113,12 +135,21 @@ function DiagramEditorInner() {
   const [shareOpen, setShareOpen] = useState(false);
   const [pageSetupOpen, setPageSetupOpen] = useState(false);
   const [shapesPanelOpen, setShapesPanelOpen] = useState(true);
-  const [formatPanelOpen, setFormatPanelOpen] = useState(false);
-  const [formatTab, setFormatTab] = useState<"diagram" | "style" | "arrange" | "elements">(
-    "diagram"
-  );
+  const [formatPanelOpen, setFormatPanelOpen] = useState(true);
+  const [formatTab, setFormatTab] = useState<FormatTab>("diagram");
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [editStyleOpen, setEditStyleOpen] = useState(false);
+  const [editGeoOpen, setEditGeoOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [outlinePromptOpen, setOutlinePromptOpen] = useState(false);
+  const [csvPromptOpen, setCsvPromptOpen] = useState(false);
+  const [tooltipPromptOpen, setTooltipPromptOpen] = useState(false);
+  const [linkPromptOpen, setLinkPromptOpen] = useState(false);
+  const [tooltipDraft, setTooltipDraft] = useState("");
+  const [linkDraft, setLinkDraft] = useState("");
   const [sidePanel, setSidePanel] = useState<SidePanel>("none");
   const [analyzeIssues, setAnalyzeIssues] = useState<DiagramIssue[]>([]);
   const [explainSteps, setExplainSteps] = useState<ExplainStep[]>([]);
@@ -168,20 +199,32 @@ function DiagramEditorInner() {
   }, [setAiOpen]);
 
   useEffect(() => {
-    const onInsertText = () => {
-      canvasRef.current?.addShape({
-        id: "text",
-        label: "Text",
-        shape: "text",
+    const insertByName = (shapeName: string) => {
+      const def: ShapeDef = allShapes().find(
+        (s) => s.shape === shapeName || s.id === shapeName
+      ) ?? {
+        id: shapeName,
+        label: shapeName === "text" ? "Text" : shapeName,
+        shape: shapeName,
         w: 120,
-        h: 40,
+        h: shapeName === "text" ? 40 : 60,
         category: "general",
         preview: "rect",
-      });
+      };
+      canvasRef.current?.insertShapeCentered(def);
       setDirty(true);
     };
+    const onInsertText = () => insertByName("text");
+    const onInsertShape = (ev: Event) => {
+      const shapeName = (ev as CustomEvent<string>).detail;
+      if (shapeName) insertByName(shapeName);
+    };
     window.addEventListener("diagram-tool-insert-text", onInsertText);
-    return () => window.removeEventListener("diagram-tool-insert-text", onInsertText);
+    window.addEventListener("diagram-tool-insert-shape", onInsertShape);
+    return () => {
+      window.removeEventListener("diagram-tool-insert-text", onInsertText);
+      window.removeEventListener("diagram-tool-insert-shape", onInsertShape);
+    };
   }, [setDirty]);
 
   const flushCanvasLoad = useCallback(
@@ -332,10 +375,16 @@ function DiagramEditorInner() {
     const onKey = (e: KeyboardEvent) => {
       if (isTypingTarget(e.target)) return;
       const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
       const canvas = canvasRef.current;
       if (!canvas) return;
 
-      if (mod && e.key.toLowerCase() === "s") {
+      if (!mod && !e.altKey && e.key === "/") {
+        e.preventDefault();
+        setCommandOpen(true);
+        return;
+      }
+      if (mod && key === "s") {
         e.preventDefault();
         void save();
         return;
@@ -348,6 +397,137 @@ function DiagramEditorInner() {
       if (e.key === "F5") {
         e.preventDefault();
         setPresentOpen(true);
+        return;
+      }
+      if (e.key === "F2") {
+        e.preventDefault();
+        canvas.startInlineEdit();
+        return;
+      }
+      if (e.key === "Home") {
+        e.preventDefault();
+        canvas.resetView();
+        return;
+      }
+      if (mod && e.shiftKey && key === "k") {
+        e.preventDefault();
+        setShapesPanelOpen((v) => !v);
+        return;
+      }
+      if (mod && e.shiftKey && key === "o") {
+        e.preventDefault();
+        setOutlineOpen((v) => !v);
+        return;
+      }
+      if (mod && e.shiftKey && key === "m") {
+        e.preventDefault();
+        setEditGeoOpen(true);
+        return;
+      }
+      if (mod && e.shiftKey && key === "i") {
+        e.preventDefault();
+        canvas.selectVertices();
+        return;
+      }
+      if (mod && e.shiftKey && key === "e") {
+        e.preventDefault();
+        canvas.selectEdges();
+        return;
+      }
+      if (mod && e.shiftKey && key === "a") {
+        e.preventDefault();
+        canvas.selectNone();
+        return;
+      }
+      if (mod && e.shiftKey && key === "f") {
+        e.preventDefault();
+        canvas.bringToFront();
+        return;
+      }
+      if (mod && e.shiftKey && key === "b") {
+        e.preventDefault();
+        canvas.sendToBack();
+        return;
+      }
+      if (mod && e.shiftKey && key === "u") {
+        e.preventDefault();
+        canvas.ungroupSelection();
+        return;
+      }
+      if (mod && e.shiftKey && key === "y") {
+        e.preventDefault();
+        canvas.autosizeSelection();
+        return;
+      }
+      if (mod && e.shiftKey && key === "h") {
+        e.preventDefault();
+        canvas.fitToContent();
+        return;
+      }
+      if (mod && key === "k") {
+        e.preventDefault();
+        setFormatPanelOpen(true);
+        setFormatTab("tags");
+        return;
+      }
+      if (mod && key === "e") {
+        e.preventDefault();
+        setEditStyleOpen(true);
+        return;
+      }
+      if (mod && key === "m") {
+        e.preventDefault();
+        setFormatPanelOpen(true);
+        setFormatTab("data");
+        return;
+      }
+      if (mod && key === "r") {
+        e.preventDefault();
+        canvas.rotate90();
+        return;
+      }
+      if (mod && key === "l") {
+        e.preventDefault();
+        const locked =
+          String((selection?.style as Record<string, unknown> | undefined)?.diagramLocked) === "1";
+        canvas.lockSelection(!locked);
+        return;
+      }
+      if (mod && key === "i") {
+        e.preventDefault();
+        canvas.applyStyle({ fontStyle: ((selection?.style?.fontStyle as number) || 0) ^ 2 });
+        return;
+      }
+      if (mod && key === "u") {
+        e.preventDefault();
+        canvas.applyStyle({ fontStyle: ((selection?.style?.fontStyle as number) || 0) ^ 4 });
+        return;
+      }
+      if (e.altKey && e.shiftKey && key === "q") {
+        e.preventDefault();
+        canvas.copyStyle();
+        return;
+      }
+      if (e.altKey && e.shiftKey && key === "w") {
+        e.preventDefault();
+        canvas.pasteStyle();
+        return;
+      }
+      if (e.altKey && e.shiftKey && key === "r") {
+        e.preventDefault();
+        canvas.clearWaypoints();
+        return;
+      }
+      if (e.altKey && e.shiftKey && key === "t") {
+        e.preventDefault();
+        setTooltipDraft(canvas.getSelectedMetadata()?.tooltip ?? "");
+        setTooltipPromptOpen(true);
+        return;
+      }
+      if (e.altKey && e.shiftKey && key === "l") {
+        e.preventDefault();
+        setLinkDraft(canvas.getSelectedMetadata()?.link ?? "");
+        setLinkPromptOpen(true);
         return;
       }
       if (mod && e.key.toLowerCase() === "z") {
@@ -720,6 +900,30 @@ function DiagramEditorInner() {
     }
   };
 
+  const importTextOutlineFromText = (text: string) => {
+    if (!text.trim()) return;
+    const imported = fromTextOutline(text);
+    const live = getLivePage();
+    applyPageToCanvas({
+      ...live,
+      nodes: [...live.nodes, ...imported.nodes],
+      edges: [...live.edges, ...imported.edges],
+    });
+    toast.success(`Inserted ${imported.nodes.length} nodes from text outline`);
+  };
+
+  const importCsvFromText = (text: string) => {
+    if (!text.trim()) return;
+    const imported = fromCsvRows(text);
+    const live = getLivePage();
+    applyPageToCanvas({
+      ...live,
+      nodes: [...live.nodes, ...imported.nodes],
+      edges: [...live.edges, ...imported.edges],
+    });
+    toast.success(`Imported ${imported.nodes.length} rows from CSV`);
+  };
+
   const importDrawioFile = async (file: File) => {
     try {
       const xml = await file.text();
@@ -730,7 +934,7 @@ function DiagramEditorInner() {
       if (dirty && !confirm("Replace the current diagram with this draw.io import?")) {
         return;
       }
-      const imported = fromDrawioXml(xml);
+      const imported = await fromDrawioXmlAsync(xml);
       setDoc(imported);
       setActivePageId(imported.pages[0]!.id);
       setDirty(true);
@@ -764,9 +968,9 @@ function DiagramEditorInner() {
     }
   };
 
-  const applyTheme = (themeId: string) => {
+  const applyTheme = (themeId: string, opts?: { keepColors?: boolean }) => {
     const live = getLivePage();
-    const themed = applyThemeToPage(live, themeId);
+    const themed = applyThemeToPage(live, themeId, opts);
     const theme = getTheme(themeId);
     setDoc((d) => ({
       ...d,
@@ -774,6 +978,10 @@ function DiagramEditorInner() {
         ...d.settings,
         theme: themeId as ThemeId,
         background: theme.background,
+        gridColor: theme.gridColor,
+        rounded: theme.rounded,
+        shadow: theme.shadow,
+        sketch: theme.sketch ?? d.settings?.sketch,
       },
       pages: d.pages.map((p) =>
         p.id === activePageId ? { ...themed, id: activePageId, name: p.name } : p
@@ -781,6 +989,96 @@ function DiagramEditorInner() {
     }));
     setDirty(true);
     canvasRef.current?.loadPage({ ...themed, id: activePageId, name: activePage.name }, { fit: false });
+  };
+
+  const applyPalette = (paletteId: string) => {
+    const live = getLivePage();
+    const recolored = applyPaletteToPage(live, paletteId);
+    applyPageToCanvas(recolored);
+  };
+
+  const copyCanvasImage = async () => {
+    const graph = canvasRef.current?.getGraph();
+    if (!graph) return;
+    try {
+      const png = await exportPng(graph, 2);
+      if (navigator.clipboard && typeof ClipboardItem !== "undefined") {
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+        toast.success("Copied PNG image to clipboard");
+      } else {
+        downloadBlob(png, `${title.replace(/[^\w\-]+/g, "_") || "diagram"}.png`);
+      }
+    } catch {
+      toast.error("Could not copy image to clipboard");
+    }
+  };
+
+  const copyCanvasSvg = async () => {
+    const graph = canvasRef.current?.getGraph();
+    if (!graph) return;
+    const svg = exportSvg(graph, { flattenHtml: true });
+    try {
+      await navigator.clipboard.writeText(svg);
+      toast.success("Copied SVG markup to clipboard");
+    } catch {
+      downloadBlob(
+        new Blob([svg], { type: "image/svg+xml" }),
+        `${title.replace(/[^\w\-]+/g, "_") || "diagram"}.svg`
+      );
+    }
+  };
+
+  const handleCanvasAction = (action: ContextAction) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    switch (action) {
+      case "copy-image":
+        void copyCanvasImage();
+        break;
+      case "copy-svg":
+        void copyCanvasSvg();
+        break;
+      case "edit-style":
+        setEditStyleOpen(true);
+        break;
+      case "edit-data":
+        setFormatPanelOpen(true);
+        setFormatTab("data");
+        break;
+      case "edit-tooltip":
+        setTooltipDraft(canvas.getSelectedMetadata()?.tooltip ?? "");
+        setTooltipPromptOpen(true);
+        break;
+      case "edit-link":
+        setLinkDraft(canvas.getSelectedMetadata()?.link ?? "");
+        setLinkPromptOpen(true);
+        break;
+      case "edit-geometry":
+        setEditGeoOpen(true);
+        break;
+      case "add-scratchpad":
+        window.dispatchEvent(new CustomEvent("diagram-add-selection-to-scratchpad"));
+        toast.success("Added selection to Scratchpad");
+        break;
+      case "arrange-diagram":
+        setFormatPanelOpen(true);
+        setFormatTab("arrange-diagram");
+        break;
+      case "toggle-grid":
+        applySettings({ grid: settings.grid === false });
+        break;
+      case "toggle-guides":
+        applySettings({ guides: settings.guides === false });
+        break;
+      case "toggle-ruler":
+        applySettings({ ruler: settings.ruler === false });
+        break;
+      case "toggle-page-view":
+        applySettings({ pageView: settings.pageView === false });
+        break;
+      default:
+        break;
+    }
   };
 
   const runLayoutKind = (kind: string) => {
@@ -972,296 +1270,460 @@ function DiagramEditorInner() {
     }
   };
 
-  const menus = [
+  const fileItems: MenuItemDef[] = [
+    { type: "item", label: "New…", onClick: () => setTemplatesOpen(true) },
+    { type: "item", label: "New Page in Studio", onClick: () => leaveTo("/diagrams/new") },
+    { type: "item", label: "Open…", onClick: () => leaveTo("/diagrams/studio") },
+    { type: "sep" },
+    { type: "item", label: "Save", shortcut: "Ctrl+S", onClick: () => void save() },
     {
-      id: "file",
-      label: "File",
+      type: "item",
+      label: "Save As…",
+      disabled: !diagramId || !orgId,
+      onClick: async () => {
+        if (!orgId || !diagramId) return;
+        try {
+          const nextDoc = syncActivePageFromCanvas();
+          setDoc(nextDoc);
+          await withOrgRetry(user?.id, (id) =>
+            diagramsApi.update(id, diagramId, { title, content: nextDoc })
+          );
+          setDirty(false);
+          const { result } = await withOrgRetry(user?.id, (id) =>
+            diagramsApi.duplicate(id, diagramId)
+          );
+          navigate(`/diagrams/${result.diagram.id}`);
+          toast.success("Diagram duplicated");
+        } catch (e: unknown) {
+          toast.error(e instanceof Error ? e.message : "Save As failed");
+        }
+      },
+    },
+    { type: "sep" },
+    {
+      type: "submenu",
+      label: "Import from",
       items: [
-        { type: "item" as const, label: "New", onClick: () => leaveTo("/diagrams/new") },
-        { type: "item" as const, label: "Open…", onClick: () => leaveTo("/diagrams/studio") },
-        { type: "sep" as const },
-        { type: "item" as const, label: "Save", shortcut: "Ctrl+S", onClick: () => void save() },
+        { type: "item", label: "Draw.io / .xml…", onClick: () => drawioInputRef.current?.click() },
+        { type: "item", label: "Mermaid…", onClick: () => setMermaidOpen(true) },
+        { type: "item", label: "Text Outline…", onClick: () => setOutlinePromptOpen(true) },
+        { type: "item", label: "CSV…", onClick: () => setCsvPromptOpen(true) },
+      ],
+    },
+    {
+      type: "submenu",
+      label: "Export as",
+      items: [
+        { type: "item", label: "Advanced Export Dialog…", onClick: () => setExportOpen(true) },
+        { type: "sep" },
+        { type: "item", label: "PNG…", onClick: () => void doExport("png") },
+        { type: "item", label: "PNG (transparent)…", onClick: () => void doExport("png-transparent") },
+        { type: "item", label: "SVG…", onClick: () => void doExport("svg") },
+        { type: "item", label: "PDF (image)…", onClick: () => void doExport("pdf") },
+        { type: "item", label: "PDF all pages…", onClick: () => void doExportMultiPagePdf() },
+        { type: "item", label: "PDF via Toolkit…", onClick: () => void exportPdfViaToolkit() },
         {
-          type: "item" as const,
-          label: "Save As…",
-          disabled: !diagramId || !orgId,
-          onClick: async () => {
-            if (!orgId || !diagramId) return;
-            try {
-              // Flush unsaved canvas into the current diagram first, then duplicate
-              const nextDoc = syncActivePageFromCanvas();
-              setDoc(nextDoc);
-              await withOrgRetry(user?.id, (id) =>
-                diagramsApi.update(id, diagramId, { title, content: nextDoc })
-              );
-              setDirty(false);
-              const { result } = await withOrgRetry(user?.id, (id) =>
-                diagramsApi.duplicate(id, diagramId)
-              );
-              navigate(`/diagrams/${result.diagram.id}`);
-              toast.success("Diagram duplicated");
-            } catch (e: unknown) {
-              toast.error(e instanceof Error ? e.message : "Save As failed");
-            }
-          },
-        },
-        { type: "sep" as const },
-        { type: "item" as const, label: "Page Setup…", onClick: () => setPageSetupOpen(true) },
-        { type: "sep" as const },
-        { type: "item" as const, label: "Export as PNG…", onClick: () => void doExport("png") },
-        {
-          type: "item" as const,
-          label: "Export PNG (transparent)…",
-          onClick: () => void doExport("png-transparent"),
-        },
-        { type: "item" as const, label: "Export as SVG…", onClick: () => void doExport("svg") },
-        {
-          type: "item" as const,
-          label: "Export as PDF (image)…",
-          onClick: () => void doExport("pdf"),
-        },
-        {
-          type: "item" as const,
-          label: "Export PDF all pages (image)…",
-          onClick: () => void doExportMultiPagePdf(),
-        },
-        {
-          type: "item" as const,
-          label: "Export PDF via Toolkit…",
-          onClick: () => void exportPdfViaToolkit(),
-        },
-        { type: "sep" as const },
-        {
-          type: "item" as const,
-          label: "Save PNG to Asset Library…",
-          onClick: () => void saveExportToAssets("png"),
-        },
-        {
-          type: "item" as const,
-          label: "Save PDF to Asset Library…",
-          onClick: () => void saveExportToAssets("pdf"),
-        },
-        { type: "sep" as const },
-        { type: "item" as const, label: "Export Mermaid…", onClick: () => exportCode("mermaid") },
-        { type: "item" as const, label: "Export SQL…", onClick: () => exportCode("sql") },
-        { type: "item" as const, label: "Export Terraform…", onClick: () => exportCode("terraform") },
-        { type: "item" as const, label: "Export Kubernetes…", onClick: () => exportCode("k8s") },
-        { type: "item" as const, label: "Export OpenAPI…", onClick: () => exportCode("openapi") },
-        {
-          type: "item" as const,
-          label: "Export Draw.io…",
+          type: "item",
+          label: ".drawio XML…",
           onClick: () => {
             const nextDoc = syncActivePageFromCanvas();
             downloadDrawio(nextDoc, `${title.replace(/[^\w\-]+/g, "_") || "diagram"}.drawio`);
           },
         },
-        { type: "sep" as const },
-        { type: "item" as const, label: "Import Mermaid…", onClick: () => setMermaidOpen(true) },
-        {
-          type: "item" as const,
-          label: "Import Draw.io…",
-          onClick: () => drawioInputRef.current?.click(),
-        },
-        {
-          type: "item" as const,
-          label: "Print…",
-          onClick: () => {
-            const g = canvasRef.current?.getGraph();
-            if (g) printSvg(g);
-          },
-        },
+        { type: "sep" },
+        { type: "item", label: "Mermaid…", onClick: () => exportCode("mermaid") },
+        { type: "item", label: "SQL…", onClick: () => exportCode("sql") },
+        { type: "item", label: "Terraform…", onClick: () => exportCode("terraform") },
+        { type: "item", label: "Kubernetes…", onClick: () => exportCode("k8s") },
+        { type: "item", label: "OpenAPI…", onClick: () => exportCode("openapi") },
       ],
     },
     {
-      id: "edit",
-      label: "Edit",
+      type: "submenu",
+      label: "Asset Library",
       items: [
-        { type: "item" as const, label: "Undo", shortcut: "Ctrl+Z", onClick: () => canvasRef.current?.undo() },
-        { type: "item" as const, label: "Redo", shortcut: "Ctrl+Shift+Z", onClick: () => canvasRef.current?.redo() },
-        { type: "sep" as const },
-        { type: "item" as const, label: "Cut", shortcut: "Ctrl+X", onClick: () => canvasRef.current?.cut() },
-        { type: "item" as const, label: "Copy", shortcut: "Ctrl+C", onClick: () => canvasRef.current?.copy() },
-        { type: "item" as const, label: "Paste", shortcut: "Ctrl+V", onClick: () => canvasRef.current?.paste() },
-        {
-          type: "item" as const,
-          label: "Duplicate",
-          shortcut: "Ctrl+D",
-          onClick: () => canvasRef.current?.duplicate(),
-        },
-        { type: "item" as const, label: "Delete", onClick: () => canvasRef.current?.deleteSelection() },
-        {
-          type: "item" as const,
-          label: "Find / Replace…",
-          shortcut: "Ctrl+F",
-          onClick: () => setFindOpen(true),
-        },
-        { type: "sep" as const },
-        {
-          type: "item" as const,
-          label: "Select All",
-          shortcut: "Ctrl+A",
-          onClick: () => canvasRef.current?.selectAll(),
-        },
-        {
-          type: "item" as const,
-          label: "Group",
-          shortcut: "Ctrl+G",
-          onClick: () => canvasRef.current?.groupSelection(),
-        },
-        {
-          type: "item" as const,
-          label: "Ungroup",
-          shortcut: "Ctrl+Shift+G",
-          onClick: () => canvasRef.current?.ungroupSelection(),
-        },
+        { type: "item", label: "Save PNG to Asset Library…", onClick: () => void saveExportToAssets("png") },
+        { type: "item", label: "Save PDF to Asset Library…", onClick: () => void saveExportToAssets("pdf") },
+      ],
+    },
+    { type: "sep" },
+    { type: "item", label: "Page Setup…", onClick: () => setPageSetupOpen(true) },
+    {
+      type: "item",
+      label: "Print…",
+      shortcut: "Ctrl+P",
+      onClick: () => {
+        const g = canvasRef.current?.getGraph();
+        if (g) printSvg(g);
+      },
+    },
+  ];
+
+  const editItems: MenuItemDef[] = [
+    { type: "item", label: "Undo", shortcut: "Ctrl+Z", onClick: () => canvasRef.current?.undo() },
+    { type: "item", label: "Redo", shortcut: "Ctrl+Y", onClick: () => canvasRef.current?.redo() },
+    { type: "sep" },
+    { type: "item", label: "Cut", shortcut: "Ctrl+X", onClick: () => canvasRef.current?.cut() },
+    { type: "item", label: "Copy", shortcut: "Ctrl+C", onClick: () => canvasRef.current?.copy() },
+    { type: "item", label: "Copy as Image", onClick: () => void copyCanvasImage() },
+    { type: "item", label: "Copy as SVG", onClick: () => void copyCanvasSvg() },
+    { type: "item", label: "Paste", shortcut: "Ctrl+V", onClick: () => canvasRef.current?.paste() },
+    { type: "item", label: "Delete", shortcut: "Del", onClick: () => canvasRef.current?.deleteSelection() },
+    { type: "sep" },
+    { type: "item", label: "Duplicate", shortcut: "Ctrl+D", onClick: () => canvasRef.current?.duplicate() },
+    { type: "item", label: "Find / Replace…", shortcut: "Ctrl+F", onClick: () => setFindOpen(true) },
+    { type: "sep" },
+    { type: "item", label: "Edit Style…", shortcut: "Ctrl+E", onClick: () => setEditStyleOpen(true) },
+    {
+      type: "item",
+      label: "Edit Data…",
+      shortcut: "Ctrl+M",
+      onClick: () => {
+        setFormatPanelOpen(true);
+        setFormatTab("data");
+      },
+    },
+    {
+      type: "item",
+      label: "Edit Tooltip…",
+      shortcut: "Alt+Shift+T",
+      onClick: () => {
+        setTooltipDraft(canvasRef.current?.getSelectedMetadata()?.tooltip ?? "");
+        setTooltipPromptOpen(true);
+      },
+    },
+    {
+      type: "item",
+      label: "Edit Link…",
+      shortcut: "Alt+Shift+L",
+      onClick: () => {
+        setLinkDraft(canvasRef.current?.getSelectedMetadata()?.link ?? "");
+        setLinkPromptOpen(true);
+      },
+    },
+    { type: "item", label: "Edit Geometry…", shortcut: "Ctrl+Shift+M", onClick: () => setEditGeoOpen(true) },
+    { type: "sep" },
+    { type: "item", label: "Select All", shortcut: "Ctrl+A", onClick: () => canvasRef.current?.selectAll() },
+    { type: "item", label: "Select Vertices", shortcut: "Ctrl+Shift+I", onClick: () => canvasRef.current?.selectVertices() },
+    { type: "item", label: "Select Edges", shortcut: "Ctrl+Shift+E", onClick: () => canvasRef.current?.selectEdges() },
+    { type: "item", label: "Select None", shortcut: "Ctrl+Shift+A", onClick: () => canvasRef.current?.selectNone() },
+    {
+      type: "item",
+      label: "Lock / Unlock",
+      shortcut: "Ctrl+L",
+      onClick: () => {
+        const locked =
+          String((selection?.style as Record<string, unknown> | undefined)?.diagramLocked) === "1";
+        canvasRef.current?.lockSelection(!locked);
+      },
+    },
+  ];
+
+  const viewItems: MenuItemDef[] = [
+    {
+      type: "item",
+      label: "Shapes",
+      shortcut: "Ctrl+Shift+K",
+      checked: shapesPanelOpen,
+      onClick: () => setShapesPanelOpen((v) => !v),
+    },
+    {
+      type: "item",
+      label: "Format",
+      shortcut: "Ctrl+Shift+P",
+      checked: formatPanelOpen,
+      onClick: () => setFormatPanelOpen((v) => !v),
+    },
+    {
+      type: "item",
+      label: "Outline",
+      shortcut: "Ctrl+Shift+O",
+      checked: outlineOpen,
+      onClick: () => setOutlineOpen((v) => !v),
+    },
+    {
+      type: "item",
+      label: "Layers",
+      shortcut: "Ctrl+Shift+L",
+      onClick: () => {
+        setFormatPanelOpen(true);
+        setFormatTab("elements");
+      },
+    },
+    {
+      type: "item",
+      label: "Tags",
+      shortcut: "Ctrl+K",
+      onClick: () => {
+        setFormatPanelOpen(true);
+        setFormatTab("tags");
+      },
+    },
+    {
+      type: "item",
+      label: "Tool Rail",
+      checked: Boolean(settings.showToolRail),
+      onClick: () => applySettings({ showToolRail: !settings.showToolRail }),
+    },
+    { type: "sep" },
+    {
+      type: "item",
+      label: "Grid",
+      shortcut: "Ctrl+Shift+G",
+      checked: settings.grid !== false,
+      onClick: () => applySettings({ grid: settings.grid === false }),
+    },
+    {
+      type: "item",
+      label: "Guides",
+      checked: settings.guides !== false,
+      onClick: () => applySettings({ guides: settings.guides === false }),
+    },
+    {
+      type: "item",
+      label: "Ruler",
+      checked: settings.ruler === true,
+      onClick: () => applySettings({ ruler: !settings.ruler }),
+    },
+    {
+      type: "item",
+      label: "Page View",
+      checked: settings.pageView !== false,
+      onClick: () => applySettings({ pageView: settings.pageView === false }),
+    },
+    {
+      type: "item",
+      label: "Page Tabs",
+      checked: settings.pageTabs !== false,
+      onClick: () => applySettings({ pageTabs: settings.pageTabs === false }),
+    },
+    {
+      type: "item",
+      label: "Connection Points",
+      checked: settings.connectionPoints !== false,
+      onClick: () => applySettings({ connectionPoints: settings.connectionPoints === false }),
+    },
+    {
+      type: "item",
+      label: "Flow Animations",
+      checked: settings.flowAnimations !== false,
+      onClick: () => applySettings({ flowAnimations: settings.flowAnimations === false }),
+    },
+    { type: "sep" },
+    {
+      type: "submenu",
+      label: "Appearance",
+      items: [
+        { type: "item", label: "Light", checked: settings.appearance !== "dark", onClick: () => applySettings({ appearance: "light" }) },
+        { type: "item", label: "Dark", checked: settings.appearance === "dark", onClick: () => applySettings({ appearance: "dark" }) },
       ],
     },
     {
-      id: "view",
-      label: "View",
+      type: "submenu",
+      label: "Units",
+      items: (["pt", "in", "mm", "cm", "m"] as const).map((u) => ({
+        type: "item" as const,
+        label: u.toUpperCase(),
+        checked: (settings.units ?? "pt") === u,
+        onClick: () => applySettings({ units: u }),
+      })),
+    },
+    { type: "sep" },
+    { type: "item", label: "Zoom In", onClick: () => canvasRef.current?.zoomIn() },
+    { type: "item", label: "Zoom Out", onClick: () => canvasRef.current?.zoomOut() },
+    { type: "item", label: "Reset View", shortcut: "Home", onClick: () => canvasRef.current?.resetView() },
+    { type: "item", label: "Fit Content", shortcut: "Ctrl+Shift+H", onClick: () => canvasRef.current?.fitToContent() },
+    { type: "item", label: "Fit Page Width", onClick: () => canvasRef.current?.fitPageWidth() },
+    {
+      type: "item",
+      label: focusMode ? "Exit Focus Mode" : "Focus Mode",
+      onClick: () => {
+        const next = !focusMode;
+        setFocusMode(next);
+        canvasRef.current?.setFocusMode(next);
+      },
+    },
+    {
+      type: "item",
+      label: presentOpen ? "Exit Present" : "Present / Animation…",
+      shortcut: "F5",
+      onClick: () => {
+        if (presentOpen) {
+          canvasRef.current?.pauseFlow();
+          setPresentPlaying(false);
+        }
+        setPresentOpen((v) => !v);
+      },
+    },
+  ];
+
+  const arrangeItems: MenuItemDef[] = [
+    { type: "item", label: "To Front", shortcut: "Ctrl+Shift+F", onClick: () => canvasRef.current?.bringToFront() },
+    { type: "item", label: "To Back", shortcut: "Ctrl+Shift+B", onClick: () => canvasRef.current?.sendToBack() },
+    { type: "item", label: "Bring Forward", onClick: () => canvasRef.current?.bringForward() },
+    { type: "item", label: "Send Backward", onClick: () => canvasRef.current?.sendBackward() },
+    { type: "sep" },
+    {
+      type: "submenu",
+      label: "Direction",
       items: [
-        { type: "item" as const, label: "Zoom In", onClick: () => canvasRef.current?.zoomIn() },
-        { type: "item" as const, label: "Zoom Out", onClick: () => canvasRef.current?.zoomOut() },
-        { type: "item" as const, label: "Reset Zoom", onClick: () => canvasRef.current?.setZoom(1) },
-        { type: "sep" as const },
-        {
-          type: "item" as const,
-          label: settings.grid === false ? "Show Grid" : "Hide Grid",
-          onClick: () => applySettings({ grid: settings.grid === false }),
-        },
-        {
-          type: "item" as const,
-          label: settings.pageView === false ? "Show Page View" : "Hide Page View",
-          onClick: () => applySettings({ pageView: settings.pageView === false }),
-        },
-        { type: "sep" as const },
-        {
-          type: "item" as const,
-          label: shapesPanelOpen ? "Hide Shapes" : "Show Shapes",
-          onClick: () => setShapesPanelOpen((v) => !v),
-        },
-        {
-          type: "item" as const,
-          label: formatPanelOpen ? "Hide Format" : "Show Format",
-          shortcut: "Ctrl+Shift+P",
-          onClick: () => setFormatPanelOpen((v) => !v),
-        },
-        {
-          type: "item" as const,
-          label: outlineOpen ? "Hide Outline" : "Show Outline",
-          onClick: () => setOutlineOpen((v) => !v),
-        },
-        {
-          type: "item" as const,
-          label: "Layers…",
-          shortcut: "Ctrl+Shift+L",
-          onClick: () => {
-            setFormatPanelOpen(true);
-            setFormatTab("elements");
-          },
-        },
-        {
-          type: "item" as const,
-          label: focusMode ? "Exit Focus Mode" : "Focus Mode",
-          onClick: () => {
-            const next = !focusMode;
-            setFocusMode(next);
-            canvasRef.current?.setFocusMode(next);
-          },
-        },
-        {
-          type: "item" as const,
-          label: presentOpen ? "Exit Present" : "Present",
-          onClick: () => {
-            if (presentOpen) {
-              canvasRef.current?.pauseFlow();
-              setPresentPlaying(false);
-            }
-            setPresentOpen((v) => !v);
-          },
-        },
+        { type: "item", label: "Flip Horizontal", onClick: () => canvasRef.current?.flipHorizontal() },
+        { type: "item", label: "Flip Vertical", onClick: () => canvasRef.current?.flipVertical() },
+        { type: "item", label: "Rotate 90°", shortcut: "Ctrl+R", onClick: () => canvasRef.current?.rotate90() },
       ],
     },
     {
-      id: "arrange",
-      label: "Arrange",
+      type: "submenu",
+      label: "Align",
       items: [
-        { type: "item" as const, label: "Bring to Front", onClick: () => canvasRef.current?.bringToFront() },
-        { type: "item" as const, label: "Send to Back", onClick: () => canvasRef.current?.sendToBack() },
-        { type: "sep" as const },
-        { type: "item" as const, label: "Align Left", onClick: () => canvasRef.current?.align("left") },
-        { type: "item" as const, label: "Align Center", onClick: () => canvasRef.current?.align("center") },
-        { type: "item" as const, label: "Align Right", onClick: () => canvasRef.current?.align("right") },
-        { type: "item" as const, label: "Align Top", onClick: () => canvasRef.current?.align("top") },
-        { type: "item" as const, label: "Align Middle", onClick: () => canvasRef.current?.align("middle") },
-        { type: "item" as const, label: "Align Bottom", onClick: () => canvasRef.current?.align("bottom") },
-        { type: "sep" as const },
-        {
-          type: "item" as const,
-          label: "Distribute Horizontally",
-          onClick: () => canvasRef.current?.distribute("h"),
-        },
-        {
-          type: "item" as const,
-          label: "Distribute Vertically",
-          onClick: () => canvasRef.current?.distribute("v"),
-        },
-        { type: "sep" as const },
-        {
-          type: "item" as const,
-          label: "Auto Layout",
-          onClick: () => {
-            canvasRef.current?.autoLayout();
-            setLastLayout("vertical-flow");
-          },
-        },
-        {
-          type: "item" as const,
-          label: "Magic Cleanup",
-          onClick: () => canvasRef.current?.magicCleanup(),
-        },
+        { type: "item", label: "Left", onClick: () => canvasRef.current?.align("left") },
+        { type: "item", label: "Center", onClick: () => canvasRef.current?.align("center") },
+        { type: "item", label: "Right", onClick: () => canvasRef.current?.align("right") },
+        { type: "item", label: "Top", onClick: () => canvasRef.current?.align("top") },
+        { type: "item", label: "Middle", onClick: () => canvasRef.current?.align("middle") },
+        { type: "item", label: "Bottom", onClick: () => canvasRef.current?.align("bottom") },
       ],
     },
     {
-      id: "extras",
-      label: "Extras",
+      type: "submenu",
+      label: "Distribute",
       items: [
-        {
-          type: "item" as const,
-          label: "AI Generate…",
-          onClick: () => openAiPanel(),
-        },
-        {
-          type: "item" as const,
-          label: "AI Edit…",
-          onClick: () => openAiPanel(),
-        },
-        {
-          type: "item" as const,
-          label: "Image to Diagram…",
-          onClick: () => openAiPanel(),
-        },
-        { type: "sep" as const },
-        { type: "item" as const, label: "Analyze…", onClick: () => void runAnalyze() },
-        { type: "item" as const, label: "Explain…", onClick: () => void runExplain() },
-        {
-          type: "item" as const,
-          label: "Version History…",
-          onClick: () => openSidePanel("versions"),
-        },
+        { type: "item", label: "Horizontal", onClick: () => canvasRef.current?.distribute("h") },
+        { type: "item", label: "Vertical", onClick: () => canvasRef.current?.distribute("v") },
       ],
     },
     {
-      id: "help",
-      label: "Help",
+      type: "submenu",
+      label: "Layout",
       items: [
-        {
-          type: "item" as const,
-          label: "Keyboard shortcuts",
-          onClick: () => setShortcutsOpen(true),
-        },
+        { type: "item", label: "Vertical Flow", onClick: () => runLayoutKind("vertical-flow") },
+        { type: "item", label: "Horizontal Flow", onClick: () => runLayoutKind("horizontal-flow") },
+        { type: "item", label: "Vertical Tree", onClick: () => runLayoutKind("vertical-tree") },
+        { type: "item", label: "Horizontal Tree", onClick: () => runLayoutKind("horizontal-tree") },
+        { type: "item", label: "Radial Tree", onClick: () => runLayoutKind("radial-tree") },
+        { type: "item", label: "Organic", onClick: () => runLayoutKind("organic") },
+        { type: "item", label: "Circle", onClick: () => runLayoutKind("circle") },
+        { type: "item", label: "Arrange my diagram panel…", onClick: () => { setFormatPanelOpen(true); setFormatTab("arrange-diagram"); } },
       ],
     },
+    { type: "sep" },
+    { type: "item", label: "Group", shortcut: "Ctrl+G", onClick: () => canvasRef.current?.groupSelection() },
+    { type: "item", label: "Ungroup", shortcut: "Ctrl+Shift+U", onClick: () => canvasRef.current?.ungroupSelection() },
+    { type: "item", label: "Remove from Group", onClick: () => canvasRef.current?.removeFromGroup() },
+    { type: "item", label: "Autosize", shortcut: "Ctrl+Shift+Y", onClick: () => canvasRef.current?.autosizeSelection() },
+    { type: "item", label: "Clear Waypoints", shortcut: "Alt+Shift+R", onClick: () => canvasRef.current?.clearWaypoints() },
+    { type: "item", label: "Reverse Edge", onClick: () => canvasRef.current?.reverseEdge() },
+    { type: "item", label: "Magic Cleanup", onClick: () => canvasRef.current?.magicCleanup() },
+  ];
+
+  const pageItems: MenuItemDef[] = [
+    { type: "item", label: "Insert Page", onClick: () => insertPage(activePageId) },
+    { type: "item", label: "Duplicate Page", onClick: () => duplicatePage(activePageId) },
+    {
+      type: "item",
+      label: "Delete Page",
+      disabled: doc.pages.length <= 1,
+      onClick: () => removePage(activePageId),
+    },
+    { type: "sep" },
+    { type: "item", label: "Sort Pages A–Z", onClick: () => sortPages() },
+    { type: "item", label: "Page Setup…", onClick: () => setPageSetupOpen(true) },
+  ];
+
+  const extrasItems: MenuItemDef[] = [
+    {
+      type: "submenu",
+      label: "Theme",
+      items: DIAGRAM_STYLE_THEMES.map((id) => {
+        const t = THEMES[id];
+        return {
+          type: "item" as const,
+          label: t.label,
+          checked: (settings.theme ?? "fusion") === t.id,
+          onClick: () => applyTheme(t.id),
+        };
+      }),
+    },
+    {
+      type: "item",
+      label: "Copy Style",
+      shortcut: "Alt+Shift+Q",
+      onClick: () => canvasRef.current?.copyStyle(),
+    },
+    {
+      type: "item",
+      label: "Paste Style",
+      shortcut: "Alt+Shift+W",
+      onClick: () => canvasRef.current?.pasteStyle(),
+    },
+    {
+      type: "item",
+      label: "Set as Default Style",
+      onClick: () => canvasRef.current?.setAsDefaultStyle(),
+    },
+    {
+      type: "item",
+      label: "Clear Default Style",
+      onClick: () => canvasRef.current?.clearDefaultStyle(),
+    },
+    { type: "sep" },
+    { type: "item", label: "Tags…", shortcut: "Ctrl+K", onClick: () => { setFormatPanelOpen(true); setFormatTab("tags"); } },
+    { type: "item", label: "Edit Data…", shortcut: "Ctrl+M", onClick: () => { setFormatPanelOpen(true); setFormatTab("data"); } },
+    { type: "sep" },
+    { type: "item", label: "AI Generate / Edit…", onClick: () => openAiPanel() },
+    { type: "item", label: "Analyze Diagram…", onClick: () => void runAnalyze() },
+    { type: "item", label: "Explain Diagram…", onClick: () => void runExplain() },
+    { type: "item", label: "Version History…", onClick: () => openSidePanel("versions") },
+    { type: "sep" },
+    {
+      type: "item",
+      label: settings.uiMode === "classic" ? "Switch to Fusion UI" : "Switch to Classic UI",
+      onClick: () =>
+        applySettings({ uiMode: settings.uiMode === "classic" ? "fusion" : "classic" }),
+    },
+  ];
+
+  const helpItems: MenuItemDef[] = [
+    { type: "item", label: "Search Actions…", shortcut: "/", onClick: () => setCommandOpen(true) },
+    { type: "item", label: "Keyboard Shortcuts", onClick: () => setShortcutsOpen(true) },
+  ];
+
+  const menus = [
+    { id: "file", label: "File", items: fileItems },
+    { id: "edit", label: "Edit", items: editItems },
+    { id: "view", label: "View", items: viewItems },
+    { id: "arrange", label: "Arrange", items: arrangeItems },
+    { id: "extras", label: "Extras", items: extrasItems },
+    { id: "help", label: "Help", items: helpItems },
+  ];
+
+  const commandActions: CommandAction[] = [
+    { id: "save", category: "File", label: "Save diagram", shortcut: "Ctrl+S", run: () => void save() },
+    { id: "new-template", category: "File", label: "New Diagram / Templates…", run: () => setTemplatesOpen(true) },
+    { id: "export", category: "File", label: "Export (PNG / PDF / SVG / HTML / Code)…", run: () => setExportOpen(true) },
+    { id: "import-drawio", category: "File", label: "Import .drawio XML…", run: () => drawioInputRef.current?.click() },
+    { id: "import-mermaid", category: "Insert", label: "Insert from Mermaid…", run: () => setMermaidOpen(true) },
+    { id: "import-outline", category: "Insert", label: "Insert from Text Outline…", run: () => setOutlinePromptOpen(true) },
+    { id: "import-csv", category: "Insert", label: "Insert from CSV…", run: () => setCsvPromptOpen(true) },
+    { id: "find", category: "Edit", label: "Find / Replace", shortcut: "Ctrl+F", run: () => setFindOpen(true) },
+    { id: "edit-style", category: "Edit", label: "Edit Raw Style", shortcut: "Ctrl+E", run: () => setEditStyleOpen(true) },
+    { id: "edit-geo", category: "Edit", label: "Edit Geometry", shortcut: "Ctrl+Shift+M", run: () => setEditGeoOpen(true) },
+    { id: "toggle-shapes", category: "View", label: "Toggle Shapes Panel", shortcut: "Ctrl+Shift+K", run: () => setShapesPanelOpen((v) => !v) },
+    { id: "toggle-format", category: "View", label: "Toggle Format Panel", shortcut: "Ctrl+Shift+P", run: () => setFormatPanelOpen((v) => !v) },
+    { id: "toggle-outline", category: "View", label: "Toggle Outline Minimap", shortcut: "Ctrl+Shift+O", run: () => setOutlineOpen((v) => !v) },
+    { id: "toggle-grid", category: "View", label: "Toggle Grid", shortcut: "Ctrl+Shift+G", run: () => applySettings({ grid: settings.grid === false }) },
+    { id: "toggle-ruler", category: "View", label: "Toggle Ruler", run: () => applySettings({ ruler: !settings.ruler }) },
+    { id: "toggle-ui", category: "View", label: "Switch Fusion / Classic UI", run: () => applySettings({ uiMode: settings.uiMode === "classic" ? "fusion" : "classic" }) },
+    { id: "toggle-dark", category: "View", label: "Toggle Light / Dark Appearance", run: () => applySettings({ appearance: settings.appearance === "dark" ? "light" : "dark" }) },
+    { id: "reset-view", category: "View", label: "Reset View", shortcut: "Home", run: () => canvasRef.current?.resetView() },
+    { id: "fit-content", category: "View", label: "Fit Diagram to Viewport", shortcut: "Ctrl+Shift+H", run: () => canvasRef.current?.fitToContent() },
+    { id: "auto-layout", category: "Arrange", label: "Auto Layout (Vertical Flow)", run: () => runLayoutKind("vertical-flow") },
+    { id: "layout-tree", category: "Arrange", label: "Vertical Tree Layout", run: () => runLayoutKind("vertical-tree") },
+    { id: "layout-radial", category: "Arrange", label: "Radial Tree Layout", run: () => runLayoutKind("radial-tree") },
+    { id: "magic-cleanup", category: "Arrange", label: "Magic Cleanup", run: () => canvasRef.current?.magicCleanup() },
+    { id: "present", category: "View", label: "Present / Flow Animation", shortcut: "F5", run: () => setPresentOpen(true) },
+    { id: "ai", category: "AI", label: "AI Generate / Edit", shortcut: "Ctrl+/", run: () => openAiPanel() },
+    { id: "shortcuts", category: "Help", label: "Keyboard Shortcuts", run: () => setShortcutsOpen(true) },
   ];
 
   if (loading) {
@@ -1290,54 +1752,129 @@ function DiagramEditorInner() {
   const saveLabel = saving ? "Saving…" : dirty ? "Unsaved" : savedFlash ? "Saved" : "Saved";
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-white text-[#0f172a]">
-            <div className="relative z-[60] flex h-11 shrink-0 items-center gap-3 border-b border-[#cfd8e3] bg-[#f8fafc] px-3">
-        <Link
-          to="/diagrams/studio"
-          className="flex size-7 items-center justify-center rounded-md bg-[#f97316] text-xs font-bold text-white"
-          title="My diagrams"
-          onClick={(e) => {
-            if (!confirmLeave()) e.preventDefault();
-          }}
-        >
-          D
-        </Link>
-        <input
-          value={title}
-          onChange={(e) => {
-            setTitle(e.target.value);
+    <div
+      className={
+        settings.appearance === "dark"
+          ? "diagram-dark-ui flex h-full min-h-0 flex-col overflow-hidden bg-[#0f172a] text-[#e2e8f0]"
+          : "flex h-full min-h-0 flex-col overflow-hidden bg-white text-[#0f172a]"
+      }
+    >
+      {settings.uiMode !== "classic" ? (
+        <FusionTopBar
+          title={title}
+          onTitleChange={(next) => {
+            setTitle(next);
             setDirty(true);
           }}
-          className="max-w-[240px] truncate border-0 bg-transparent text-sm font-medium outline-none"
+          onConfirmLeave={confirmLeave}
+          dirty={dirty}
+          saving={saving}
+          savedFlash={savedFlash}
+          onSave={() => void save()}
+          diagramId={diagramId}
+          fileItems={fileItems}
+          editItems={editItems}
+          viewItems={viewItems}
+          arrangeItems={arrangeItems}
+          pageItems={pageItems}
+          helpItems={helpItems}
+          settings={settings}
+          onSettingsChange={applySettings}
+          shapesOpen={shapesPanelOpen}
+          formatOpen={formatPanelOpen}
+          onToggleShapes={() => setShapesPanelOpen((v) => !v)}
+          onToggleFormat={() => setFormatPanelOpen((v) => !v)}
+          onUndo={() => canvasRef.current?.undo()}
+          onRedo={() => canvasRef.current?.redo()}
+          canUndo={canvasRef.current?.canUndo()}
+          canRedo={canvasRef.current?.canRedo()}
+          onInsertQuickShape={(shape) => {
+            const found = allShapes().find((s) => s.shape === shape || s.id === shape) ?? {
+              id: shape,
+              label: shape === "text" ? "Text" : shape,
+              shape,
+              w: shape === "text" ? 120 : 120,
+              h: shape === "text" ? 40 : 60,
+              category: "general" as const,
+              preview: "rect" as const,
+            };
+            canvasRef.current?.insertShapeCentered(found);
+            setDirty(true);
+          }}
+          onInsertTable={(rows, cols) => {
+            canvasRef.current?.insertTable(rows, cols, { title: false, container: false });
+            setDirty(true);
+          }}
+          onInsertContainer={() => {
+            canvasRef.current?.insertContainer("Container");
+            setDirty(true);
+          }}
+          onInsertTemplate={() => setTemplatesOpen(true)}
+          onInsertTextOutline={() => setOutlinePromptOpen(true)}
+          onInsertMermaid={() => setMermaidOpen(true)}
+          onInsertCsv={() => setCsvPromptOpen(true)}
+          onOpenAi={() => openAiPanel()}
+          onOpenSearchPalette={() => setCommandOpen(true)}
+          onOpenShare={() => setShareOpen(true)}
+          onOpenExport={() => setExportOpen(true)}
+          onTogglePresent={() => setPresentOpen((v) => !v)}
+          zoom={zoom}
+          onZoomChange={(z) => {
+            canvasRef.current?.setZoom(z);
+            setZoom(z);
+          }}
+          onFitWindow={() => canvasRef.current?.fitToContent()}
+          onResetView={() => canvasRef.current?.resetView()}
         />
-        <MenuBar menus={menus} />
-        <div className="ml-auto flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              if (dirty && !saving) void save();
+      ) : (
+        <div className="relative z-[60] flex h-11 shrink-0 items-center gap-3 border-b border-[#cfd8e3] bg-[#f8fafc] px-3">
+          <Link
+            to="/diagrams/studio"
+            className="flex size-7 items-center justify-center rounded-md bg-[#f97316] text-xs font-bold text-white"
+            title="My diagrams"
+            onClick={(e) => {
+              if (!confirmLeave()) e.preventDefault();
             }}
-            disabled={saving}
-            className={
-              dirty
-                ? "rounded-md border border-[#fcd34d] bg-[#fffbeb] px-2.5 py-1 text-[11px] font-medium text-[#92400e] hover:bg-[#fef3c7]"
-                : "rounded-md border border-[#bbf7d0] bg-[#f0fdf4] px-2.5 py-1 text-[11px] font-medium text-[#166534]"
-            }
-            title={dirty ? "Click to save" : "All changes saved"}
           >
-            {saveLabel}
-          </button>
-          <Button
-            size="sm"
-            className="h-7 rounded-md bg-[#2563eb] text-xs hover:bg-[#1d4ed8]"
-            onClick={() => setShareOpen(true)}
-            disabled={!diagramId}
-          >
-            <UserPlus className="size-3.5" />
-            Share
-          </Button>
+            D
+          </Link>
+          <input
+            value={title}
+            onChange={(e) => {
+              setTitle(e.target.value);
+              setDirty(true);
+            }}
+            className="max-w-[240px] truncate border-0 bg-transparent text-sm font-medium outline-none"
+          />
+          <MenuBar menus={menus} />
+          <div className="ml-auto flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (dirty && !saving) void save();
+              }}
+              disabled={saving}
+              className={
+                dirty
+                  ? "rounded-md border border-[#fcd34d] bg-[#fffbeb] px-2.5 py-1 text-[11px] font-medium text-[#92400e] hover:bg-[#fef3c7]"
+                  : "rounded-md border border-[#bbf7d0] bg-[#f0fdf4] px-2.5 py-1 text-[11px] font-medium text-[#166534]"
+              }
+              title={dirty ? "Click to save" : "All changes saved"}
+            >
+              {saveLabel}
+            </button>
+            <Button
+              size="sm"
+              className="h-7 rounded-md bg-[#2563eb] text-xs hover:bg-[#1d4ed8]"
+              onClick={() => setShareOpen(true)}
+              disabled={!diagramId}
+            >
+              <UserPlus className="size-3.5" />
+              Share
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
 
       {(error || membershipHint) && (
         <div className="border-b border-destructive/30 bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
@@ -1384,7 +1921,12 @@ function DiagramEditorInner() {
         onApplySettings={applySettings}
         onApplyStyle={applyStyle}
         onThemeChange={applyTheme}
+        onApplyPalette={applyPalette}
         onPageSetup={() => setPageSetupOpen(true)}
+        onOpenEditStyle={() => setEditStyleOpen(true)}
+        onCanvasAction={handleCanvasAction}
+        onOpenFind={() => setFindOpen(true)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
         onDropShape={onDropShape}
         elementsPage={getLivePage()}
         onSelectElement={(id) => canvasRef.current?.selectById(id)}
@@ -1699,6 +2241,79 @@ function DiagramEditorInner() {
         placeholder="Paste Mermaid flowchart (TD/LR)…"
         onClose={() => setMermaidOpen(false)}
         onSubmit={importMermaidFromText}
+      />
+      <TextPromptDialog
+        open={outlinePromptOpen}
+        title="Insert from Text Outline"
+        placeholder={"Root\n  Child 1\n    Leaf A\n  Child 2"}
+        onClose={() => setOutlinePromptOpen(false)}
+        onSubmit={importTextOutlineFromText}
+      />
+      <TextPromptDialog
+        open={csvPromptOpen}
+        title="Insert from CSV"
+        placeholder={"name,parent\nAPI Gateway,\nAuth Service,API Gateway\nUser DB,Auth Service"}
+        onClose={() => setCsvPromptOpen(false)}
+        onSubmit={importCsvFromText}
+      />
+      <TextPromptDialog
+        open={tooltipPromptOpen}
+        title="Edit Tooltip"
+        placeholder="Hover tooltip text (supports %key% placeholders)…"
+        initialValue={tooltipDraft}
+        onClose={() => setTooltipPromptOpen(false)}
+        onSubmit={(val) => canvasRef.current?.updateSelectedMetadata({ tooltip: val })}
+      />
+      <TextPromptDialog
+        open={linkPromptOpen}
+        title="Edit Link"
+        placeholder="https://example.com or #page"
+        initialValue={linkDraft}
+        onClose={() => setLinkPromptOpen(false)}
+        onSubmit={(val) => canvasRef.current?.updateSelectedMetadata({ link: val })}
+      />
+      <ExportDialog
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        title={title}
+        getGraph={() => canvasRef.current?.getGraph() ?? null}
+        getDoc={syncActivePageFromCanvas}
+        getPage={getLivePage}
+        onExportMultiPagePdf={doExportMultiPagePdf}
+      />
+      <TemplateGalleryModal
+        open={templatesOpen}
+        onClose={() => setTemplatesOpen(false)}
+        onSelectBlank={() => {
+          applyPageToCanvas(emptyPage(activePage.name));
+          toast.success("Cleared canvas to blank page");
+        }}
+        onSelectTemplate={(tpl) => {
+          const built = tpl.build();
+          applyPageToCanvas(built.pages[0]!);
+          toast.success(`Loaded template: ${tpl.name}`);
+        }}
+        onStartFromMermaid={() => setMermaidOpen(true)}
+        onStartFromOutline={() => setOutlinePromptOpen(true)}
+        onStartFromCsv={() => setCsvPromptOpen(true)}
+        onStartFromAi={() => openAiPanel()}
+      />
+      <EditStyleDialog
+        open={editStyleOpen}
+        style={selection?.style ?? null}
+        onClose={() => setEditStyleOpen(false)}
+        onApply={(patch) => canvasRef.current?.applyStyle(patch)}
+      />
+      <EditGeometryDialog
+        open={editGeoOpen}
+        initial={canvasRef.current?.getSelectionGeometry() ?? null}
+        onClose={() => setEditGeoOpen(false)}
+        onApply={(x, y, w, h, rot) => canvasRef.current?.setCellGeometry(x, y, w, h, rot)}
+      />
+      <CommandPaletteDialog
+        open={commandOpen}
+        actions={commandActions}
+        onClose={() => setCommandOpen(false)}
       />
       <input
         ref={drawioInputRef}

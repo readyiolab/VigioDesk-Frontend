@@ -4,31 +4,51 @@ import { CUSTOM_SHAPE } from "./customShapes";
 
 export const nodeStyleSchema = z.object({
   fill: z.string().optional(),
+  fillGradient: z.string().optional(),
   stroke: z.string().optional(),
   strokeWidth: z.number().optional(),
   dashed: z.boolean().optional(),
+  dashPattern: z.enum(["solid", "dashed", "dotted"]).optional(),
   fontSize: z.number().optional(),
   fontColor: z.string().optional(),
   fontFamily: z.string().optional(),
   fontStyle: z.number().optional(),
+  labelBackgroundColor: z.string().optional(),
+  labelBorderColor: z.string().optional(),
+  spacing: z.number().optional(),
   rounded: z.boolean().optional(),
+  arcSize: z.number().optional(),
   shadow: z.boolean().optional(),
+  glass: z.boolean().optional(),
+  sketch: z.boolean().optional(),
+  multiple: z.boolean().optional(),
   opacity: z.number().optional(),
   align: z.string().optional(),
   verticalAlign: z.string().optional(),
+  verticalText: z.boolean().optional(),
   rotation: z.number().optional(),
+  flipH: z.boolean().optional(),
+  flipV: z.boolean().optional(),
 });
 
 export const edgeStyleSchema = z.object({
   stroke: z.string().optional(),
   strokeWidth: z.number().optional(),
   dashed: z.boolean().optional(),
+  dashPattern: z.enum(["solid", "dashed", "dotted"]).optional(),
   arrow: z.enum(["classic", "block", "open", "oval", "diamond", "none"]).optional(),
   startArrow: z.enum(["classic", "block", "open", "oval", "diamond", "none"]).optional(),
   edgeStyle: z.enum(["orthogonal", "straight", "entityRelation", "elbow"]).optional(),
   curved: z.boolean().optional(),
+  rounded: z.boolean().optional(),
+  shadow: z.boolean().optional(),
+  sketch: z.boolean().optional(),
+  flowAnimation: z.boolean().optional(),
   fontSize: z.number().optional(),
   fontColor: z.string().optional(),
+  fontFamily: z.string().optional(),
+  fontStyle: z.number().optional(),
+  labelBackgroundColor: z.string().optional(),
   exitX: z.number().optional(),
   exitY: z.number().optional(),
   entryX: z.number().optional(),
@@ -101,6 +121,10 @@ export const diagramNodeSchema = z.object({
   groupId: z.string().optional(),
   /** Named layer id (draw.io-style layers). Defaults to first page layer. */
   layerId: z.string().optional(),
+  tooltip: z.string().optional(),
+  link: z.string().optional(),
+  data: z.record(z.string(), z.string()).optional(),
+  tags: z.array(z.string()).optional(),
   freehand: freehandSchema.optional(),
   table: tableSchema.optional(),
   container: containerSchema.optional(),
@@ -112,6 +136,10 @@ export const diagramEdgeSchema = z.object({
   target: z.string().min(1),
   label: z.string().optional().default(""),
   style: edgeStyleSchema.optional(),
+  tooltip: z.string().optional(),
+  link: z.string().optional(),
+  data: z.record(z.string(), z.string()).optional(),
+  tags: z.array(z.string()).optional(),
 });
 
 export const diagramPageSchema = z.object({
@@ -121,6 +149,9 @@ export const diagramPageSchema = z.object({
   edges: z.array(diagramEdgeSchema).default([]),
   layers: z.array(diagramLayerSchema).optional(),
   activeLayerId: z.string().optional(),
+  data: z.record(z.string(), z.string()).optional(),
+  tags: z.array(z.string()).optional(),
+  pageScale: z.number().optional(),
 });
 
 export const paperEnum = z.enum([
@@ -133,6 +164,8 @@ export const paperEnum = z.enum([
   "a5",
   "a6",
   "a7",
+  "b4",
+  "b5",
   "letter",
   "legal",
   "tabloid",
@@ -143,7 +176,24 @@ export const paperEnum = z.enum([
   "custom",
 ]);
 
-export const themeEnum = z.enum(["automatic", "classic", "simple", "minimal", "sketch", "atlas"]);
+export const themeEnum = z.enum([
+  "automatic",
+  "classic",
+  "simple",
+  "fusion",
+  "minimal",
+  "sketch",
+  "atlas",
+  "calm",
+  "default",
+  "tonal",
+  "warm",
+  "outline",
+  "contrast",
+  "night",
+  "bold",
+  "mono",
+]);
 
 export const diagramDocumentSchema = z.object({
   version: z.union([z.literal(1), z.literal(2)]).default(2),
@@ -152,17 +202,34 @@ export const diagramDocumentSchema = z.object({
     .object({
       grid: z.boolean().optional(),
       gridSize: z.number().optional(),
+      gridColor: z.string().optional(),
       pageView: z.boolean().optional(),
       background: z.string().optional(),
+      backgroundImage: z.string().optional(),
       connectionArrows: z.boolean().optional(),
       connectionPoints: z.boolean().optional(),
       /** Prefer snapping connectors to fixed connection points (vs floating perimeter). */
       snapToPoint: z.boolean().optional(),
       guides: z.boolean().optional(),
       paper: paperEnum.optional(),
+      orientation: z.enum(["portrait", "landscape"]).optional(),
       pageWidth: z.number().optional(),
       pageHeight: z.number().optional(),
+      pageScale: z.number().optional(),
       theme: themeEnum.optional(),
+      uiMode: z.enum(["fusion", "classic"]).optional(),
+      appearance: z.enum(["automatic", "light", "dark"]).optional(),
+      ruler: z.boolean().optional(),
+      units: z.enum(["pt", "in", "mm", "cm", "m"]).optional(),
+      sketch: z.boolean().optional(),
+      rounded: z.boolean().optional(),
+      shadow: z.boolean().optional(),
+      automaticDefaultStyle: z.boolean().optional(),
+      flowAnimations: z.boolean().optional(),
+      tooltips: z.boolean().optional(),
+      pageTabs: z.boolean().optional(),
+      showToolRail: z.boolean().optional(),
+      colorPalette: z.string().optional(),
     })
     .optional(),
 });
@@ -195,6 +262,8 @@ export const PAPER_SIZES = {
   a5: { w: 559, h: 794, label: "A5" },
   a6: { w: 397, h: 559, label: "A6" },
   a7: { w: 280, h: 397, label: "A7" },
+  b4: { w: 945, h: 1334, label: "B4 (250 mm × 353 mm)" },
+  b5: { w: 665, h: 945, label: "B5 (176 mm × 250 mm)" },
   letter: { w: 816, h: 1056, label: 'US-Letter (8.5" × 11")' },
   legal: { w: 816, h: 1344, label: 'US-Legal (8.5" × 14")' },
   tabloid: { w: 1056, h: 1632, label: 'US-Tabloid (11" × 17")' },
@@ -213,6 +282,10 @@ type CellValuePayload = {
   freehand?: FreehandData;
   table?: TableData;
   container?: ContainerData;
+  data?: Record<string, string>;
+  tooltip?: string;
+  link?: string;
+  tags?: string[];
 };
 
 function isCellValuePayload(v: unknown): v is CellValuePayload {
@@ -231,6 +304,10 @@ export function parseCellValue(raw: unknown): {
   freehand?: FreehandData;
   table?: TableData;
   container?: ContainerData;
+  data?: Record<string, string>;
+  tooltip?: string;
+  link?: string;
+  tags?: string[];
 } {
   if (raw == null) return { label: "", kind: "shape" };
   if (typeof raw === "object" && isCellValuePayload(raw)) {
@@ -240,6 +317,10 @@ export function parseCellValue(raw: unknown): {
       freehand: raw.freehand,
       table: raw.table,
       container: raw.container,
+      data: raw.data,
+      tooltip: raw.tooltip,
+      link: raw.link,
+      tags: raw.tags,
     };
   }
   const str = String(raw);
@@ -253,6 +334,10 @@ export function parseCellValue(raw: unknown): {
           freehand: parsed.freehand,
           table: parsed.table,
           container: parsed.container,
+          data: parsed.data,
+          tooltip: parsed.tooltip,
+          link: parsed.link,
+          tags: parsed.tags,
         };
       }
     } catch {
@@ -340,6 +425,14 @@ export function patchTableCellText(table: TableData, r: number, c: number, text:
   return { ...table, cells };
 }
 
+/** Replace draw.io `%key%` placeholders using cell data map. */
+export function applyDataPlaceholders(label: string, data?: Record<string, string>): string {
+  if (!label || !data) return label;
+  return label.replace(/%([a-zA-Z0-9_.-]+)%/g, (m, key: string) =>
+    Object.prototype.hasOwnProperty.call(data, key) ? data[key]! : m
+  );
+}
+
 /** Display string / HTML for a cell value (never raw JSON). */
 export function cellValueToDisplay(raw: unknown): string {
   const parsed = parseCellValue(raw);
@@ -347,14 +440,14 @@ export function cellValueToDisplay(raw: unknown): string {
   if (parsed.kind === "table" && parsed.table) {
     const title =
       parsed.label && !parsed.label.includes("|") && !parsed.label.startsWith("{")
-        ? parsed.label
+        ? applyDataPlaceholders(parsed.label, parsed.data)
         : undefined;
     return tableToHtml(parsed.table, title);
   }
   if (parsed.kind === "container") {
-    return parsed.container?.title || parsed.label || "Container";
+    return applyDataPlaceholders(parsed.container?.title || parsed.label || "Container", parsed.data);
   }
-  return parsed.label ?? "";
+  return applyDataPlaceholders(parsed.label ?? "", parsed.data);
 }
 
 function parseTableFromHtml(html: string, fallback: TableData): TableData {
@@ -391,7 +484,10 @@ function parseTableFromHtml(html: string, fallback: TableData): TableData {
 /** Persist an edited label back into JSON payloads when needed. */
 export function encodeEditedCellValue(raw: unknown, newLabel: string): unknown {
   const parsed = parseCellValue(raw);
-  if (parsed.kind === "shape" || parsed.kind === "text") {
+  const hasMeta = Boolean(
+    parsed.tooltip || parsed.link || (parsed.data && Object.keys(parsed.data).length) || parsed.tags?.length
+  );
+  if ((parsed.kind === "shape" || parsed.kind === "text") && !hasMeta) {
     return newLabel;
   }
   const payload: CellValuePayload = {
@@ -408,12 +504,19 @@ export function encodeEditedCellValue(raw: unknown, newLabel: string): unknown {
   if (parsed.container) {
     payload.container = { ...parsed.container, title: newLabel || parsed.container.title };
   }
+  if (parsed.data && Object.keys(parsed.data).length) payload.data = parsed.data;
+  if (parsed.tooltip) payload.tooltip = parsed.tooltip;
+  if (parsed.link) payload.link = parsed.link;
+  if (parsed.tags?.length) payload.tags = parsed.tags;
   return JSON.stringify(payload);
 }
 
-function encodeCellValue(node: DiagramNode): string {
+export function encodeCellValue(node: Pick<DiagramNode, "kind" | "label" | "freehand" | "table" | "container" | "data" | "tooltip" | "link" | "tags">): string {
   const kind = node.kind ?? "shape";
-  if (kind === "shape" || kind === "text") {
+  const hasMeta = Boolean(
+    node.tooltip || node.link || (node.data && Object.keys(node.data).length) || node.tags?.length
+  );
+  if ((kind === "shape" || kind === "text") && !hasMeta) {
     return node.label ?? "";
   }
   const payload: CellValuePayload = {
@@ -423,6 +526,10 @@ function encodeCellValue(node: DiagramNode): string {
   if (node.freehand) payload.freehand = node.freehand;
   if (node.table) payload.table = node.table;
   if (node.container) payload.container = node.container;
+  if (node.data && Object.keys(node.data).length) payload.data = node.data;
+  if (node.tooltip) payload.tooltip = node.tooltip;
+  if (node.link) payload.link = node.link;
+  if (node.tags?.length) payload.tags = node.tags;
   return JSON.stringify(payload);
 }
 
@@ -443,6 +550,7 @@ export function emptyDocument(_title = "Untitled Diagram"): DiagramDocument {
     settings: {
       grid: true,
       gridSize: 10,
+      gridColor: "#e2e8f0",
       pageView: true,
       background: "#ffffff",
       connectionArrows: true,
@@ -450,9 +558,23 @@ export function emptyDocument(_title = "Untitled Diagram"): DiagramDocument {
       snapToPoint: false,
       guides: true,
       paper: "a4-portrait",
+      orientation: "portrait",
       pageWidth: PAPER_SIZES["a4-portrait"].w,
       pageHeight: PAPER_SIZES["a4-portrait"].h,
+      pageScale: 1,
       theme: "automatic",
+      uiMode: "fusion",
+      appearance: "light",
+      ruler: false,
+      units: "pt",
+      sketch: false,
+      rounded: false,
+      shadow: false,
+      automaticDefaultStyle: true,
+      flowAnimations: true,
+      tooltips: true,
+      pageTabs: true,
+      showToolRail: false,
     },
   };
 }
@@ -514,15 +636,26 @@ export function shapeToMaxStyle(shape: string): Partial<CellStyle> {
     triangle: { shape: "triangle" },
     doubleEllipse: { shape: "doubleEllipse" },
     document: { shape: CUSTOM_SHAPE.document },
+    multiDocument: { shape: CUSTOM_SHAPE.multiDocument },
     note: { shape: CUSTOM_SHAPE.note },
+    stickyNote: {
+      shape: CUSTOM_SHAPE.stickyNote,
+      fillColor: "#fff59d",
+      strokeColor: "#eab308",
+      fontColor: "#422006",
+    },
     process: { shape: "rectangle", rounded: true, arcSize: 20 },
+    predefinedProcess: { shape: CUSTOM_SHAPE.predefinedProcess },
     decision: { shape: "rhombus", perimeter: "rhombusPerimeter" },
     terminator: { shape: "ellipse", perimeter: "ellipsePerimeter" },
     data: { shape: CUSTOM_SHAPE.parallelogram },
     text: { shape: "rectangle", fillColor: "none", strokeColor: "none" },
+    textbox: { shape: "rectangle", fillColor: "#ffffff", strokeColor: "#cbd5e1" },
     arrow: { shape: "arrow" },
+    doubleArrow: { shape: CUSTOM_SHAPE.doubleArrow },
     line: { shape: "line" },
-    swimlane: { shape: "swimlane" },
+    swimlane: { shape: "swimlane", startSize: 28 },
+    verticalSwimlane: { shape: "swimlane", startSize: 28, horizontal: false },
     plus: { shape: CUSTOM_SHAPE.plus },
     step: { shape: CUSTOM_SHAPE.step },
     tape: { shape: CUSTOM_SHAPE.tape },
@@ -534,8 +667,35 @@ export function shapeToMaxStyle(shape: string): Partial<CellStyle> {
     dataStorage: { shape: CUSTOM_SHAPE.dataStorage },
     offPageConnector: { shape: CUSTOM_SHAPE.offPageConnector },
     manualInput: { shape: CUSTOM_SHAPE.manualInput },
+    manualOperation: { shape: CUSTOM_SHAPE.manualOperation },
+    sequentialData: { shape: CUSTOM_SHAPE.sequentialData },
+    directData: { shape: CUSTOM_SHAPE.directData },
+    orGate: { shape: CUSTOM_SHAPE.orGate },
+    summingJunction: { shape: CUSTOM_SHAPE.summingJunction },
+    collate: { shape: CUSTOM_SHAPE.collate },
     display: { shape: CUSTOM_SHAPE.display },
     delay: { shape: CUSTOM_SHAPE.delay },
+    trapezoid: { shape: CUSTOM_SHAPE.trapezoid },
+    pentagon: { shape: CUSTOM_SHAPE.pentagon },
+    octagon: { shape: CUSTOM_SHAPE.octagon },
+    star: { shape: CUSTOM_SHAPE.star },
+    umlClass: { shape: CUSTOM_SHAPE.umlClass, fillColor: "#ffffff", strokeColor: "#334155" },
+    umlPackage: { shape: CUSTOM_SHAPE.umlPackage },
+    umlInitialState: { shape: CUSTOM_SHAPE.umlInitialState, fillColor: "#1e293b", strokeColor: "#1e293b" },
+    umlFinalState: { shape: CUSTOM_SHAPE.umlFinalState, fillColor: "#ffffff", strokeColor: "#1e293b" },
+    umlLifeline: { shape: CUSTOM_SHAPE.umlLifeline, fillColor: "#ffffff", strokeColor: "#475569" },
+    c4Person: { shape: CUSTOM_SHAPE.c4Person, fillColor: "#08427b", strokeColor: "#052e56", fontColor: "#ffffff" },
+    erWeakEntity: { shape: CUSTOM_SHAPE.erWeakEntity },
+    erIdentifyingRel: { shape: CUSTOM_SHAPE.erIdentifyingRel },
+    serverRack: { shape: CUSTOM_SHAPE.serverRack, fillColor: "#f1f5f9", strokeColor: "#475569" },
+    router: { shape: CUSTOM_SHAPE.router, fillColor: "#e0f2fe", strokeColor: "#0284c7" },
+    firewall: { shape: CUSTOM_SHAPE.firewall, fillColor: "#fee2e2", strokeColor: "#dc2626" },
+    loadBalancer: { shape: CUSTOM_SHAPE.loadBalancer, fillColor: "#ede9fe", strokeColor: "#7c3aed" },
+    browserWindow: { shape: CUSTOM_SHAPE.browserWindow, fillColor: "#ffffff", strokeColor: "#94a3b8" },
+    mobileFrame: { shape: CUSTOM_SHAPE.mobileFrame, fillColor: "#ffffff", strokeColor: "#475569" },
+    bpmnGateway: { shape: CUSTOM_SHAPE.bpmnGateway, fillColor: "#fef9c3", strokeColor: "#ca8a04" },
+    bpmnEndEvent: { shape: CUSTOM_SHAPE.bpmnEndEvent, fillColor: "#fee2e2", strokeColor: "#dc2626" },
+    k8sPod: { shape: CUSTOM_SHAPE.k8sPod, fillColor: "#326ce5", strokeColor: "#1d4ed8", fontColor: "#ffffff" },
     [CUSTOM_SHAPE.freehand]: { shape: CUSTOM_SHAPE.freehand, fillColor: "none" },
   };
   return map[shape] ?? { shape: shape as CellStyle["shape"] };
@@ -552,25 +712,40 @@ function nodeToCellStyle(node: DiagramNode): CellStyle {
       kind === "freehand"
         ? "none"
         : (s.fill ?? (shapeName === "text" ? "none" : "#dae8fc")),
+    ...(s.fillGradient ? { gradientColor: s.fillGradient } : {}),
     strokeColor:
       kind === "freehand"
         ? (s.stroke ?? node.freehand?.color ?? "#111827")
         : (s.stroke ?? (shapeName === "text" ? "none" : "#6c8ebf")),
     strokeWidth: s.strokeWidth ?? (kind === "freehand" ? Math.max(1, node.freehand?.size ?? 2) : 1.5),
-    dashed: s.dashed ?? false,
+    dashed: s.dashPattern === "dashed" || s.dashPattern === "dotted" ? true : (s.dashed ?? false),
+    ...(s.dashPattern === "dotted" ? { dashPattern: "1 3" } : {}),
     fontSize: s.fontSize ?? (kind === "freehand" ? 1 : 12),
     fontColor: s.fontColor ?? (kind === "freehand" ? "none" : "#333333"),
     fontFamily: s.fontFamily ?? "Helvetica",
     fontStyle: s.fontStyle ?? 0,
+    ...(s.labelBackgroundColor ? { labelBackgroundColor: s.labelBackgroundColor } : {}),
+    ...(s.labelBorderColor ? { labelBorderColor: s.labelBorderColor } : {}),
+    ...(typeof s.spacing === "number" ? { spacing: s.spacing } : {}),
+    ...(typeof s.rounded === "boolean" ? { rounded: s.rounded } : {}),
+    ...(typeof s.arcSize === "number" ? { arcSize: s.arcSize } : {}),
     shadow: s.shadow ?? false,
+    ...(s.glass ? { glass: true } : {}),
+    ...(s.verticalText ? { horizontal: false } : {}),
+    ...(s.flipH ? { flipH: true } : {}),
+    ...(s.flipV ? { flipV: true } : {}),
     opacity: s.opacity ?? (kind === "freehand" ? Math.round((node.freehand?.opacity ?? 1) * 100) : 100),
     align: (s.align as CellStyle["align"]) ?? "center",
     verticalAlign: (s.verticalAlign as CellStyle["verticalAlign"]) ?? "middle",
     whiteSpace: "wrap",
     ...(typeof s.rotation === "number" ? { rotation: s.rotation } : {}),
   };
+  const baseRec = base as Record<string, unknown>;
+  if (s.dashPattern) baseRec.diagramDashPattern = s.dashPattern;
+  if (s.sketch) baseRec.diagramSketch = "1";
+  if (s.multiple) baseRec.diagramMultiple = "1";
   // Persist kind / lock / group as style string props for round-trip hints
-  (base as Record<string, unknown>).diagramKind = kind;
+  baseRec.diagramKind = kind;
   if (node.locked != null) (base as Record<string, unknown>).diagramLocked = node.locked ? "1" : "0";
   if (node.locked) {
     (base as Record<string, unknown>).movable = false;
@@ -601,16 +776,24 @@ function edgeToCellStyle(edge: DiagramEdge): CellStyle {
   const base: CellStyle = {
     strokeColor: s.stroke ?? "#64748b",
     strokeWidth: s.strokeWidth ?? 1.5,
-    dashed: s.dashed ?? false,
+    dashed: s.dashPattern === "dashed" || s.dashPattern === "dotted" ? true : (s.dashed ?? false),
+    ...(s.dashPattern === "dotted" ? { dashPattern: "1 3" } : {}),
     endArrow,
     startArrow,
     edgeStyle: s.edgeStyle ? edgeStyleMap[s.edgeStyle] : "orthogonalEdgeStyle",
     curved: s.curved ?? false,
     fontSize: s.fontSize ?? 11,
     fontColor: s.fontColor ?? "#475569",
-    rounded: true,
+    ...(s.fontFamily ? { fontFamily: s.fontFamily } : {}),
+    ...(typeof s.fontStyle === "number" ? { fontStyle: s.fontStyle } : {}),
+    ...(s.labelBackgroundColor ? { labelBackgroundColor: s.labelBackgroundColor } : {}),
+    rounded: s.rounded ?? true,
+    shadow: s.shadow ?? false,
   };
   const rec = base as Record<string, unknown>;
+  if (s.dashPattern) rec.diagramDashPattern = s.dashPattern;
+  if (s.sketch) rec.diagramSketch = "1";
+  if (s.flowAnimation) rec.diagramFlowAnimation = "1";
   if (s.jumpStyle && s.jumpStyle !== "none") {
     rec.jumpStyle = s.jumpStyle;
     rec.jumpSize = s.jumpSize ?? 6;
@@ -787,22 +970,45 @@ function vertexToNode(graph: Graph, cell: Cell, defaultParent: Cell): DiagramNod
     hidden,
     groupId,
     layerId: typeof styleRec.diagramLayerId === "string" ? styleRec.diagramLayerId : undefined,
+    tooltip: parsed.tooltip,
+    link: parsed.link,
+    data: parsed.data,
+    tags: parsed.tags,
     freehand: parsed.freehand,
     table: parsed.table,
     container,
     style: {
       fill: style.fillColor as string | undefined,
+      fillGradient: typeof styleRec.gradientColor === "string" ? styleRec.gradientColor : undefined,
       stroke: style.strokeColor as string | undefined,
       strokeWidth: style.strokeWidth as number | undefined,
       dashed: Boolean(style.dashed),
+      dashPattern:
+        typeof styleRec.diagramDashPattern === "string"
+          ? (styleRec.diagramDashPattern as NodeStyle["dashPattern"])
+          : style.dashed
+            ? "dashed"
+            : "solid",
       fontSize: style.fontSize as number | undefined,
       fontColor: style.fontColor as string | undefined,
       fontFamily: style.fontFamily as string | undefined,
       fontStyle: style.fontStyle as number | undefined,
+      labelBackgroundColor:
+        typeof styleRec.labelBackgroundColor === "string" ? styleRec.labelBackgroundColor : undefined,
+      labelBorderColor:
+        typeof styleRec.labelBorderColor === "string" ? styleRec.labelBorderColor : undefined,
+      spacing: typeof styleRec.spacing === "number" ? styleRec.spacing : undefined,
       rounded: Boolean(style.rounded),
+      arcSize: typeof style.arcSize === "number" ? style.arcSize : undefined,
       shadow: Boolean(style.shadow),
+      glass: Boolean(style.glass),
+      sketch: styleRec.diagramSketch === "1" || styleRec.diagramSketch === true || undefined,
+      multiple: styleRec.diagramMultiple === "1" || styleRec.diagramMultiple === true || undefined,
       opacity: style.opacity as number | undefined,
       rotation: typeof style.rotation === "number" ? style.rotation : undefined,
+      flipH: Boolean(style.flipH) || undefined,
+      flipV: Boolean(style.flipV) || undefined,
+      verticalText: style.horizontal === false ? true : undefined,
       align: typeof style.align === "string" ? style.align : undefined,
       verticalAlign: typeof style.verticalAlign === "string" ? style.verticalAlign : undefined,
     },
@@ -824,6 +1030,7 @@ function edgeToDiagramEdge(cell: Cell): DiagramEdge | null {
   const geo = cell.getGeometry();
   const points =
     geo?.points?.map((p) => [p.x, p.y] as [number, number]).filter(Boolean) ?? undefined;
+  const styleRec = style as Record<string, unknown>;
   return {
     id: cell.getId() || crypto.randomUUID(),
     source: source.getId() || "",
@@ -833,26 +1040,41 @@ function edgeToDiagramEdge(cell: Cell): DiagramEdge | null {
       stroke: style.strokeColor as string | undefined,
       strokeWidth: style.strokeWidth as number | undefined,
       dashed: Boolean(style.dashed),
+      dashPattern:
+        typeof styleRec.diagramDashPattern === "string"
+          ? (styleRec.diagramDashPattern as EdgeStyle["dashPattern"])
+          : style.dashed
+            ? "dashed"
+            : "solid",
       arrow: (style.endArrow as EdgeStyle["arrow"]) ?? "classic",
       startArrow: (style.startArrow as EdgeStyle["startArrow"]) ?? "none",
       edgeStyle,
       curved: Boolean(style.curved),
+      rounded: style.rounded !== false,
+      shadow: Boolean(style.shadow) || undefined,
+      sketch: styleRec.diagramSketch === "1" || styleRec.diagramSketch === true || undefined,
+      flowAnimation:
+        styleRec.diagramFlowAnimation === "1" || styleRec.diagramFlowAnimation === true || undefined,
       fontSize: style.fontSize as number | undefined,
       fontColor: style.fontColor as string | undefined,
+      fontFamily: style.fontFamily as string | undefined,
+      fontStyle: typeof style.fontStyle === "number" ? style.fontStyle : undefined,
+      labelBackgroundColor:
+        typeof styleRec.labelBackgroundColor === "string" ? styleRec.labelBackgroundColor : undefined,
       exitX: typeof style.exitX === "number" ? style.exitX : undefined,
       exitY: typeof style.exitY === "number" ? style.exitY : undefined,
       entryX: typeof style.entryX === "number" ? style.entryX : undefined,
       entryY: typeof style.entryY === "number" ? style.entryY : undefined,
       exitPerimeter: style.exitPerimeter === true ? true : undefined,
       entryPerimeter: style.entryPerimeter === true ? true : undefined,
-      floating: (style as Record<string, unknown>).diagramFloating === "0" ? false : true,
+      floating: styleRec.diagramFloating === "0" ? false : true,
       jumpStyle:
-        typeof (style as Record<string, unknown>).jumpStyle === "string"
-          ? ((style as Record<string, unknown>).jumpStyle as EdgeStyle["jumpStyle"])
+        typeof styleRec.jumpStyle === "string"
+          ? (styleRec.jumpStyle as EdgeStyle["jumpStyle"])
           : undefined,
       jumpSize:
-        typeof (style as Record<string, unknown>).jumpSize === "number"
-          ? ((style as Record<string, unknown>).jumpSize as number)
+        typeof styleRec.jumpSize === "number"
+          ? (styleRec.jumpSize as number)
           : undefined,
       points: points?.length ? points : undefined,
     },

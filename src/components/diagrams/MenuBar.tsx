@@ -1,16 +1,82 @@
 import { useEffect, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
+import type { MenuItemDef } from "./FusionTopBar";
 
-type MenuItem =
-  | { type: "item"; label: string; shortcut?: string; disabled?: boolean; onClick?: () => void }
-  | { type: "sep" };
-
-type MenuDef = { id: string; label: string; items: MenuItem[] };
+type MenuDef = { id: string; label: string; items: MenuItemDef[] };
 
 type Props = {
   menus: MenuDef[];
   className?: string;
 };
+
+function MenuItemsList({
+  items,
+  onClose,
+}: {
+  items: MenuItemDef[];
+  onClose: () => void;
+}) {
+  const [subIdx, setSubIdx] = useState<number | null>(null);
+  return (
+    <div className="min-w-[220px] rounded border border-[#cfd8e3] bg-white py-1 shadow-lg">
+      {items.map((item, i) => {
+        if (item.type === "sep") {
+          return <div key={`sep-${i}`} className="my-1 border-t border-[#e2e8f0]" />;
+        }
+        if (item.type === "submenu") {
+          return (
+            <div
+              key={item.label}
+              className="relative"
+              onMouseEnter={() => setSubIdx(i)}
+              onMouseLeave={() => setSubIdx((cur) => (cur === i ? null : cur))}
+            >
+              <button
+                type="button"
+                className="flex w-full items-center justify-between gap-4 px-3 py-1.5 text-left hover:bg-[#eff6ff]"
+                onClick={() => setSubIdx(i)}
+              >
+                <span>{item.label}</span>
+                <ChevronRight className="size-3.5 text-[#94a3b8]" />
+              </button>
+              {subIdx === i ? (
+                <div className="absolute left-full top-0 z-[80] pl-0.5">
+                  <MenuItemsList items={item.items} onClose={onClose} />
+                </div>
+              ) : null}
+            </div>
+          );
+        }
+        return (
+          <button
+            key={item.label}
+            type="button"
+            disabled={item.disabled}
+            onMouseEnter={() => setSubIdx(null)}
+            className="flex w-full items-center justify-between gap-6 px-3 py-1.5 text-left hover:bg-[#eff6ff] disabled:opacity-40"
+            onClick={() => {
+              item.onClick?.();
+              onClose();
+            }}
+          >
+            <span>
+              {item.checked !== undefined ? (
+                <span className="mr-1.5 inline-block w-3 text-center font-bold text-[#2563eb]">
+                  {item.checked ? "✓" : ""}
+                </span>
+              ) : null}
+              {item.label}
+            </span>
+            {item.shortcut && (
+              <span className="text-[10px] text-[#94a3b8]">{item.shortcut}</span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export function MenuBar({ menus, className }: Props) {
   const [openId, setOpenId] = useState<string | null>(null);
@@ -64,31 +130,8 @@ export function MenuBar({ menus, className }: Props) {
             {menu.label}
           </button>
           {openId === menu.id && (
-            <div
-              className="absolute left-0 top-full z-[70] mt-0.5 min-w-[220px] rounded border border-[#cfd8e3] bg-white py-1 shadow-lg"
-              onMouseEnter={clearLeaveTimer}
-            >
-              {menu.items.map((item, i) =>
-                item.type === "sep" ? (
-                  <div key={`sep-${i}`} className="my-1 border-t border-[#e2e8f0]" />
-                ) : (
-                  <button
-                    key={item.label}
-                    type="button"
-                    disabled={item.disabled}
-                    className="flex w-full items-center justify-between gap-6 px-3 py-1.5 text-left hover:bg-[#eff6ff] disabled:opacity-40"
-                    onClick={() => {
-                      item.onClick?.();
-                      setOpenId(null);
-                    }}
-                  >
-                    <span>{item.label}</span>
-                    {item.shortcut && (
-                      <span className="text-[10px] text-[#94a3b8]">{item.shortcut}</span>
-                    )}
-                  </button>
-                )
-              )}
+            <div className="absolute left-0 top-full z-[70] mt-0.5" onMouseEnter={clearLeaveTimer}>
+              <MenuItemsList items={menu.items} onClose={() => setOpenId(null)} />
             </div>
           )}
         </div>

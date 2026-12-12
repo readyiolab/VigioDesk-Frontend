@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronRight, Menu, Plus } from "lucide-react";
+import { Check, ChevronRight, Maximize2, Menu, Plus, ZoomIn, ZoomOut } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { DiagramPage } from "@/lib/diagram/model";
 
@@ -15,6 +15,12 @@ type Props = {
   onSort: () => void;
   onMove: (id: string, dir: "left" | "right") => void;
   onOpenInNewWindow: (id: string) => void;
+  zoom?: number;
+  onZoomChange?: (z: number) => void;
+  onZoomIn?: () => void;
+  onZoomOut?: () => void;
+  onFitWindow?: () => void;
+  onResetView?: () => void;
   className?: string;
 };
 
@@ -30,6 +36,12 @@ export function PageTabs({
   onSort,
   onMove,
   onOpenInNewWindow,
+  zoom,
+  onZoomChange,
+  onZoomIn,
+  onZoomOut,
+  onFitWindow,
+  onResetView,
   className,
 }: Props) {
   const [menuFor, setMenuFor] = useState<string | null>(null);
@@ -330,6 +342,59 @@ export function PageTabs({
           </div>
         )}
       </div>
+      {/* Bottom-right Zoom Toolbar (draw.io style) */}
+      {zoom != null && onZoomChange ? (
+        <div className="ml-2 flex shrink-0 items-center gap-0.5 border-l border-[#cfd8e3] pl-2">
+          <button
+            type="button"
+            onClick={onZoomOut}
+            className="flex size-6 items-center justify-center rounded text-[#475569] hover:bg-white"
+            title="Zoom out (Ctrl+-)"
+          >
+            <ZoomOut className="size-3.5" />
+          </button>
+          <select
+            aria-label="Zoom (%)"
+            value={String(Math.round(zoom * 100))}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === "fit") onFitWindow?.();
+              else if (v === "reset") onResetView?.();
+              else onZoomChange(Number(v) / 100);
+            }}
+            className="h-6 rounded border border-[#cfd8e3] bg-white px-1 text-[11px] font-medium text-[#334155] outline-none"
+          >
+            {![25, 50, 75, 100, 125, 150, 200, 300, 400].includes(Math.round(zoom * 100)) ? (
+              <option value={String(Math.round(zoom * 100))}>
+                {Math.round(zoom * 100)}%
+              </option>
+            ) : null}
+            {[25, 50, 75, 100, 125, 150, 200, 300, 400].map((pct) => (
+              <option key={pct} value={String(pct)}>
+                {pct}%
+              </option>
+            ))}
+            <option value="fit">Fit window</option>
+            <option value="reset">Reset (100%)</option>
+          </select>
+          <button
+            type="button"
+            onClick={onZoomIn}
+            className="flex size-6 items-center justify-center rounded text-[#475569] hover:bg-white"
+            title="Zoom in (Ctrl+=)"
+          >
+            <ZoomIn className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onFitWindow}
+            className="flex size-6 items-center justify-center rounded text-[#475569] hover:bg-white"
+            title="Fit window (Ctrl+Shift+H)"
+          >
+            <Maximize2 className="size-3.5" />
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -10,6 +10,7 @@ export const CUSTOM_SHAPE = {
   freehand: "diagramFreehand",
   parallelogram: "parallelogram",
   document: "document",
+  multiDocument: "diagramMultiDocument",
   note: "note",
   plus: "plus",
   step: "diagramStep",
@@ -22,8 +23,38 @@ export const CUSTOM_SHAPE = {
   dataStorage: "diagramDataStorage",
   offPageConnector: "diagramOffPage",
   manualInput: "diagramManualInput",
+  manualOperation: "diagramManualOp",
+  predefinedProcess: "diagramPredefinedProcess",
+  sequentialData: "diagramSequentialData",
+  directData: "diagramDirectData",
+  orGate: "diagramOrGate",
+  summingJunction: "diagramSummingJunction",
+  collate: "diagramCollate",
   display: "diagramDisplay",
   delay: "diagramDelay",
+  trapezoid: "diagramTrapezoid",
+  pentagon: "diagramPentagon",
+  octagon: "diagramOctagon",
+  star: "diagramStar",
+  doubleArrow: "diagramDoubleArrow",
+  stickyNote: "diagramStickyNote",
+  umlClass: "diagramUmlClass",
+  umlPackage: "diagramUmlPackage",
+  umlInitialState: "diagramUmlInitial",
+  umlFinalState: "diagramUmlFinal",
+  umlLifeline: "diagramUmlLifeline",
+  c4Person: "diagramC4Person",
+  erWeakEntity: "diagramErWeakEntity",
+  erIdentifyingRel: "diagramErIdentifyingRel",
+  serverRack: "diagramServerRack",
+  router: "diagramRouter",
+  firewall: "diagramFirewall",
+  loadBalancer: "diagramLoadBalancer",
+  browserWindow: "diagramBrowserWindow",
+  mobileFrame: "diagramMobileFrame",
+  bpmnGateway: "diagramBpmnGateway",
+  bpmnEndEvent: "diagramBpmnEndEvent",
+  k8sPod: "diagramK8sPod",
 } as const;
 
 function parseFreehandPoints(cell: Cell | null | undefined): {
@@ -365,6 +396,504 @@ class DelayShape extends Shape {
   }
 }
 
+class MultiDocumentShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    const off = 6;
+    const dw = Math.max(20, w - off * 2);
+    const dh = Math.max(20, h - off * 2);
+    c.translate(x, y);
+    for (let i = 2; i >= 0; i--) {
+      const ox = i * off;
+      const oy = (2 - i) * off;
+      c.begin();
+      c.moveTo(ox, oy);
+      c.lineTo(ox + dw, oy);
+      c.lineTo(ox + dw, oy + dh - 6);
+      c.quadTo(ox + dw * 0.75, oy + dh - 12, ox + dw * 0.5, oy + dh - 4);
+      c.quadTo(ox + dw * 0.25, oy + dh + 2, ox, oy + dh - 4);
+      c.close();
+      c.fillAndStroke();
+    }
+  }
+}
+
+class PredefinedProcessShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    const bar = Math.min(w * 0.14, 14);
+    c.translate(x, y);
+    c.rect(0, 0, w, h);
+    c.fillAndStroke();
+    c.begin();
+    c.moveTo(bar, 0);
+    c.lineTo(bar, h);
+    c.moveTo(w - bar, 0);
+    c.lineTo(w - bar, h);
+    c.stroke();
+  }
+}
+
+class ManualOperationShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    const inset = Math.min(w * 0.2, 22);
+    c.translate(x, y);
+    c.begin();
+    c.moveTo(0, 0);
+    c.lineTo(w, 0);
+    c.lineTo(w - inset, h);
+    c.lineTo(inset, h);
+    c.close();
+    c.fillAndStroke();
+  }
+}
+
+class TrapezoidShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    const inset = Math.min(w * 0.2, 22);
+    c.translate(x, y);
+    c.begin();
+    c.moveTo(inset, 0);
+    c.lineTo(w - inset, 0);
+    c.lineTo(w, h);
+    c.lineTo(0, h);
+    c.close();
+    c.fillAndStroke();
+  }
+}
+
+class PentagonShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    c.translate(x, y);
+    c.begin();
+    c.moveTo(w / 2, 0);
+    c.lineTo(w, h * 0.38);
+    c.lineTo(w * 0.81, h);
+    c.lineTo(w * 0.19, h);
+    c.lineTo(0, h * 0.38);
+    c.close();
+    c.fillAndStroke();
+  }
+}
+
+class OctagonShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    const k = 0.29;
+    c.translate(x, y);
+    c.begin();
+    c.moveTo(w * k, 0);
+    c.lineTo(w * (1 - k), 0);
+    c.lineTo(w, h * k);
+    c.lineTo(w, h * (1 - k));
+    c.lineTo(w * (1 - k), h);
+    c.lineTo(w * k, h);
+    c.lineTo(0, h * (1 - k));
+    c.lineTo(0, h * k);
+    c.close();
+    c.fillAndStroke();
+  }
+}
+
+class StarShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    const cx = w / 2;
+    const cy = h / 2;
+    const rx = w / 2;
+    const ry = h / 2;
+    c.translate(x, y);
+    c.begin();
+    for (let i = 0; i < 10; i++) {
+      const angle = (Math.PI / 5) * i - Math.PI / 2;
+      const r = i % 2 === 0 ? 1 : 0.42;
+      const px = cx + Math.cos(angle) * rx * r;
+      const py = cy + Math.sin(angle) * ry * r;
+      if (i === 0) c.moveTo(px, py);
+      else c.lineTo(px, py);
+    }
+    c.close();
+    c.fillAndStroke();
+  }
+}
+
+class DoubleArrowShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    const head = Math.min(w * 0.28, 26);
+    const bar = h * 0.26;
+    c.translate(x, y);
+    c.begin();
+    c.moveTo(0, h / 2);
+    c.lineTo(head, 0);
+    c.lineTo(head, bar);
+    c.lineTo(w - head, bar);
+    c.lineTo(w - head, 0);
+    c.lineTo(w, h / 2);
+    c.lineTo(w - head, h);
+    c.lineTo(w - head, h - bar);
+    c.lineTo(head, h - bar);
+    c.lineTo(head, h);
+    c.close();
+    c.fillAndStroke();
+  }
+}
+
+class StickyNoteShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    const fold = Math.min(w, h) * 0.18;
+    c.translate(x, y);
+    c.begin();
+    c.moveTo(0, 0);
+    c.lineTo(w, 0);
+    c.lineTo(w, h - fold);
+    c.lineTo(w - fold, h);
+    c.lineTo(0, h);
+    c.close();
+    c.fillAndStroke();
+    c.begin();
+    c.moveTo(w, h - fold);
+    c.lineTo(w - fold, h - fold);
+    c.lineTo(w - fold, h);
+    c.stroke();
+  }
+}
+
+class SequentialDataShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    c.translate(x, y);
+    c.ellipse(0, 0, w, h);
+    c.fillAndStroke();
+    c.begin();
+    c.moveTo(w * 0.5, h);
+    c.lineTo(w, h);
+    c.stroke();
+  }
+}
+
+class DirectDataShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    const rx = Math.min(w * 0.14, 14);
+    c.translate(x, y);
+    c.begin();
+    c.moveTo(rx, 0);
+    c.lineTo(w - rx, 0);
+    c.quadTo(w + rx * 0.4, h / 2, w - rx, h);
+    c.lineTo(rx, h);
+    c.quadTo(-rx * 0.4, h / 2, rx, 0);
+    c.close();
+    c.fillAndStroke();
+    c.begin();
+    c.ellipse(w - rx * 2, 0, rx * 2, h);
+    c.stroke();
+  }
+}
+
+class OrGateShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    c.translate(x, y);
+    c.ellipse(0, 0, w, h);
+    c.fillAndStroke();
+    c.begin();
+    c.moveTo(w / 2, 0);
+    c.lineTo(w / 2, h);
+    c.moveTo(0, h / 2);
+    c.lineTo(w, h / 2);
+    c.stroke();
+  }
+}
+
+class SummingJunctionShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    c.translate(x, y);
+    c.ellipse(0, 0, w, h);
+    c.fillAndStroke();
+    c.begin();
+    c.moveTo(w * 0.15, h * 0.15);
+    c.lineTo(w * 0.85, h * 0.85);
+    c.moveTo(w * 0.85, h * 0.15);
+    c.lineTo(w * 0.15, h * 0.85);
+    c.stroke();
+  }
+}
+
+class CollateShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    c.translate(x, y);
+    c.begin();
+    c.moveTo(0, 0);
+    c.lineTo(w, 0);
+    c.lineTo(0, h);
+    c.lineTo(w, h);
+    c.close();
+    c.fillAndStroke();
+  }
+}
+
+class UmlClassShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    c.translate(x, y);
+    c.rect(0, 0, w, h);
+    c.fillAndStroke();
+    const h1 = Math.min(28, h * 0.28);
+    const h2 = h1 + (h - h1) * 0.45;
+    c.begin();
+    c.moveTo(0, h1);
+    c.lineTo(w, h1);
+    c.moveTo(0, h2);
+    c.lineTo(w, h2);
+    c.stroke();
+  }
+}
+
+class UmlPackageShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    const tabW = Math.min(w * 0.42, 64);
+    const tabH = Math.min(h * 0.2, 22);
+    c.translate(x, y);
+    c.begin();
+    c.moveTo(0, tabH);
+    c.lineTo(0, 0);
+    c.lineTo(tabW, 0);
+    c.lineTo(tabW, tabH);
+    c.lineTo(w, tabH);
+    c.lineTo(w, h);
+    c.lineTo(0, h);
+    c.close();
+    c.fillAndStroke();
+    c.begin();
+    c.moveTo(0, tabH);
+    c.lineTo(tabW, tabH);
+    c.stroke();
+  }
+}
+
+class UmlInitialStateShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    c.translate(x, y);
+    c.setFillColor(this.stroke && this.stroke !== "none" ? this.stroke : "#1e293b");
+    c.ellipse(0, 0, w, h);
+    c.fillAndStroke();
+  }
+}
+
+class UmlFinalStateShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    c.translate(x, y);
+    c.ellipse(0, 0, w, h);
+    c.fillAndStroke();
+    const pad = Math.min(w, h) * 0.22;
+    c.setFillColor(this.stroke && this.stroke !== "none" ? this.stroke : "#1e293b");
+    c.ellipse(pad, pad, Math.max(4, w - pad * 2), Math.max(4, h - pad * 2));
+    c.fill();
+  }
+}
+
+class UmlLifelineShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    const boxH = Math.min(40, h * 0.25);
+    c.translate(x, y);
+    c.rect(0, 0, w, boxH);
+    c.fillAndStroke();
+    c.setDashed(true);
+    c.begin();
+    c.moveTo(w / 2, boxH);
+    c.lineTo(w / 2, h);
+    c.stroke();
+  }
+}
+
+class C4PersonShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    const headR = Math.min(w, h) * 0.2;
+    c.translate(x, y);
+    c.roundrect(0, headR * 1.6, w, Math.max(20, h - headR * 1.6), 12, 12);
+    c.fillAndStroke();
+    c.ellipse(w / 2 - headR, 0, headR * 2, headR * 2);
+    c.fillAndStroke();
+  }
+}
+
+class ErWeakEntityShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    c.translate(x, y);
+    c.rect(0, 0, w, h);
+    c.fillAndStroke();
+    c.rect(4, 4, Math.max(4, w - 8), Math.max(4, h - 8));
+    c.stroke();
+  }
+}
+
+class ErIdentifyingRelShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    c.translate(x, y);
+    c.begin();
+    c.moveTo(w / 2, 0);
+    c.lineTo(w, h / 2);
+    c.lineTo(w / 2, h);
+    c.lineTo(0, h / 2);
+    c.close();
+    c.fillAndStroke();
+    const p = 5;
+    c.begin();
+    c.moveTo(w / 2, p);
+    c.lineTo(w - p, h / 2);
+    c.lineTo(w / 2, h - p);
+    c.lineTo(p, h / 2);
+    c.close();
+    c.stroke();
+  }
+}
+
+class ServerRackShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    c.translate(x, y);
+    c.roundrect(0, 0, w, h, 4, 4);
+    c.fillAndStroke();
+    const rows = 3;
+    const slotH = h / rows;
+    c.begin();
+    for (let i = 1; i < rows; i++) {
+      c.moveTo(0, slotH * i);
+      c.lineTo(w, slotH * i);
+    }
+    c.stroke();
+    for (let i = 0; i < rows; i++) {
+      c.ellipse(8, slotH * i + slotH / 2 - 2.5, 5, 5);
+      c.stroke();
+    }
+  }
+}
+
+class RouterShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    c.translate(x, y);
+    c.ellipse(0, 0, w, h);
+    c.fillAndStroke();
+    const cx = w / 2;
+    const cy = h / 2;
+    const r = Math.min(w, h) * 0.28;
+    c.begin();
+    c.moveTo(cx - r, cy);
+    c.lineTo(cx + r, cy);
+    c.moveTo(cx, cy - r);
+    c.lineTo(cx, cy + r);
+    c.stroke();
+  }
+}
+
+class FirewallShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    c.translate(x, y);
+    c.rect(0, 0, w, h);
+    c.fillAndStroke();
+    c.begin();
+    c.moveTo(0, h * 0.33);
+    c.lineTo(w, h * 0.33);
+    c.moveTo(0, h * 0.66);
+    c.lineTo(w, h * 0.66);
+    c.moveTo(w * 0.5, 0);
+    c.lineTo(w * 0.5, h * 0.33);
+    c.moveTo(w * 0.25, h * 0.33);
+    c.lineTo(w * 0.25, h * 0.66);
+    c.moveTo(w * 0.75, h * 0.33);
+    c.lineTo(w * 0.75, h * 0.66);
+    c.moveTo(w * 0.5, h * 0.66);
+    c.lineTo(w * 0.5, h);
+    c.stroke();
+  }
+}
+
+class LoadBalancerShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    c.translate(x, y);
+    c.roundrect(0, 0, w, h, 8, 8);
+    c.fillAndStroke();
+    c.begin();
+    c.moveTo(w * 0.18, h / 2);
+    c.lineTo(w * 0.45, h / 2);
+    c.lineTo(w * 0.82, h * 0.25);
+    c.moveTo(w * 0.45, h / 2);
+    c.lineTo(w * 0.82, h * 0.5);
+    c.moveTo(w * 0.45, h / 2);
+    c.lineTo(w * 0.82, h * 0.75);
+    c.stroke();
+  }
+}
+
+class BrowserWindowShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    const bar = Math.min(24, h * 0.2);
+    c.translate(x, y);
+    c.roundrect(0, 0, w, h, 6, 6);
+    c.fillAndStroke();
+    c.begin();
+    c.moveTo(0, bar);
+    c.lineTo(w, bar);
+    c.stroke();
+    c.ellipse(8, bar / 2 - 2.5, 5, 5);
+    c.stroke();
+    c.ellipse(17, bar / 2 - 2.5, 5, 5);
+    c.stroke();
+    c.ellipse(26, bar / 2 - 2.5, 5, 5);
+    c.stroke();
+  }
+}
+
+class MobileFrameShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    const pad = 6;
+    const top = 14;
+    const bot = 16;
+    c.translate(x, y);
+    c.roundrect(0, 0, w, h, 12, 12);
+    c.fillAndStroke();
+    c.rect(pad, top, Math.max(8, w - pad * 2), Math.max(12, h - top - bot));
+    c.stroke();
+    c.ellipse(w / 2 - 4, h - bot / 2 - 4, 8, 8);
+    c.stroke();
+  }
+}
+
+class BpmnGatewayShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    c.translate(x, y);
+    c.begin();
+    c.moveTo(w / 2, 0);
+    c.lineTo(w, h / 2);
+    c.lineTo(w / 2, h);
+    c.lineTo(0, h / 2);
+    c.close();
+    c.fillAndStroke();
+    c.begin();
+    c.moveTo(w * 0.35, h * 0.35);
+    c.lineTo(w * 0.65, h * 0.65);
+    c.moveTo(w * 0.65, h * 0.35);
+    c.lineTo(w * 0.35, h * 0.65);
+    c.stroke();
+  }
+}
+
+class BpmnEndEventShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    c.translate(x, y);
+    c.setStrokeWidth(Math.max(3, (this.strokeWidth || 1.5) * 2));
+    c.ellipse(0, 0, w, h);
+    c.fillAndStroke();
+  }
+}
+
+class K8sPodShape extends Shape {
+  paintVertexShape(c: AbstractCanvas2D, x: number, y: number, w: number, h: number) {
+    c.translate(x, y);
+    c.begin();
+    for (let i = 0; i < 7; i++) {
+      const a = ((Math.PI * 2) / 7) * i - Math.PI / 2;
+      const px = w / 2 + Math.cos(a) * (w / 2);
+      const py = h / 2 + Math.sin(a) * (h / 2);
+      if (i === 0) c.moveTo(px, py);
+      else c.lineTo(px, py);
+    }
+    c.close();
+    c.fillAndStroke();
+  }
+}
+
 let registered = false;
 
 /** Idempotent registration of diagram custom shapes into maxGraph. */
@@ -374,6 +903,7 @@ export function registerDiagramCustomShapes() {
   ShapeRegistry.add(CUSTOM_SHAPE.freehand, FreehandShape);
   ShapeRegistry.add(CUSTOM_SHAPE.parallelogram, ParallelogramShape);
   ShapeRegistry.add(CUSTOM_SHAPE.document, DocumentShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.multiDocument, MultiDocumentShape);
   ShapeRegistry.add(CUSTOM_SHAPE.note, NoteShape);
   ShapeRegistry.add(CUSTOM_SHAPE.plus, PlusShape);
   ShapeRegistry.add(CUSTOM_SHAPE.step, StepShape);
@@ -386,6 +916,36 @@ export function registerDiagramCustomShapes() {
   ShapeRegistry.add(CUSTOM_SHAPE.dataStorage, DataStorageShape);
   ShapeRegistry.add(CUSTOM_SHAPE.offPageConnector, OffPageShape);
   ShapeRegistry.add(CUSTOM_SHAPE.manualInput, ManualInputShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.manualOperation, ManualOperationShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.predefinedProcess, PredefinedProcessShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.sequentialData, SequentialDataShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.directData, DirectDataShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.orGate, OrGateShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.summingJunction, SummingJunctionShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.collate, CollateShape);
   ShapeRegistry.add(CUSTOM_SHAPE.display, DisplayShape);
   ShapeRegistry.add(CUSTOM_SHAPE.delay, DelayShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.trapezoid, TrapezoidShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.pentagon, PentagonShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.octagon, OctagonShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.star, StarShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.doubleArrow, DoubleArrowShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.stickyNote, StickyNoteShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.umlClass, UmlClassShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.umlPackage, UmlPackageShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.umlInitialState, UmlInitialStateShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.umlFinalState, UmlFinalStateShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.umlLifeline, UmlLifelineShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.c4Person, C4PersonShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.erWeakEntity, ErWeakEntityShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.erIdentifyingRel, ErIdentifyingRelShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.serverRack, ServerRackShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.router, RouterShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.firewall, FirewallShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.loadBalancer, LoadBalancerShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.browserWindow, BrowserWindowShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.mobileFrame, MobileFrameShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.bpmnGateway, BpmnGatewayShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.bpmnEndEvent, BpmnEndEventShape);
+  ShapeRegistry.add(CUSTOM_SHAPE.k8sPod, K8sPodShape);
 }

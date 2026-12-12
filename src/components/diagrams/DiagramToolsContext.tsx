@@ -213,6 +213,8 @@ export function DiagramToolsProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      if (e.altKey || e.shiftKey) return;
+
       const k = e.key.toLowerCase();
       if (k === "v") {
         e.preventDefault();
@@ -224,12 +226,23 @@ export function DiagramToolsProvider({ children }: { children: ReactNode }) {
         e.preventDefault();
         setPendingShape("rectangle");
         setDrawingTool("shape-place");
-      } else if (k === "t") {
+      } else if (k === "t" || k === "a") {
         e.preventDefault();
-        // text insert is editor-owned; emit via custom event
         window.dispatchEvent(new CustomEvent("diagram-tool-insert-text"));
         setDrawingTool("select");
-      } else if (k === "p") {
+      } else if (k === "s") {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent("diagram-tool-insert-shape", { detail: "stickyNote" }));
+        setDrawingTool("select");
+      } else if (k === "d") {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent("diagram-tool-insert-shape", { detail: "rectangle" }));
+        setDrawingTool("select");
+      } else if (k === "f") {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent("diagram-tool-insert-shape", { detail: "ellipse" }));
+        setDrawingTool("select");
+      } else if (k === "p" || k === "x") {
         e.preventDefault();
         setDrawingTool("pen");
       } else if (k === "l") {

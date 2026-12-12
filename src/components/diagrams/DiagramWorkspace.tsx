@@ -6,15 +6,17 @@ import {
   type SelectionInfo,
 } from "@/components/diagrams/DiagramCanvas";
 import { ShapePanel } from "@/components/diagrams/ShapePanel";
-import { FormatPanel } from "@/components/diagrams/FormatPanel";
+import { FormatPanel, type FormatTab } from "@/components/diagrams/FormatPanel";
 import { ToolRail } from "@/components/diagrams/ToolRail";
 import { PageTabs } from "@/components/diagrams/PageTabs";
 import { SelectionToolbar } from "@/components/diagrams/SelectionToolbar";
 import { PresentBar } from "@/components/diagrams/PresentBar";
 import { OutlinePanel } from "@/components/diagrams/OutlinePanel";
+import { FusionRightToolRail } from "@/components/diagrams/FusionTopBar";
 import { useDiagramToolsOptional } from "@/components/diagrams/DiagramToolsContext";
 import type { DiagramPage, DiagramSettings } from "@/lib/diagram/model";
-import type { ShapeDef } from "@/lib/diagram/shapes";
+import { allShapes, type ShapeDef } from "@/lib/diagram/shapes";
+import type { ContextAction } from "@/components/diagrams/CanvasContextMenu";
 import type { ComponentProps } from "react";
 
 export type DiagramWorkspaceProps = {
@@ -36,8 +38,8 @@ export type DiagramWorkspaceProps = {
   onOpenInNewWindow?: (id: string) => void;
   shapesPanelOpen: boolean;
   formatPanelOpen: boolean;
-  formatTab?: "diagram" | "style" | "arrange" | "elements";
-  onFormatTabChange?: (tab: "diagram" | "style" | "arrange" | "elements") => void;
+  formatTab?: FormatTab;
+  onFormatTabChange?: (tab: FormatTab) => void;
   onToggleShapesPanel: () => void;
   onToggleFormatPanel: () => void;
   selection: SelectionInfo | null;
@@ -47,8 +49,13 @@ export type DiagramWorkspaceProps = {
   onZoomChange: (z: number) => void;
   onApplySettings: (patch: Partial<DiagramSettings>) => void;
   onApplyStyle: (patch: Partial<CellStyle>) => void;
-  onThemeChange: (themeId: string) => void;
+  onThemeChange: (themeId: string, opts?: { keepColors?: boolean }) => void;
+  onApplyPalette?: (paletteId: string) => void;
   onPageSetup?: () => void;
+  onOpenEditStyle?: () => void;
+  onCanvasAction?: (action: ContextAction) => void;
+  onOpenFind?: () => void;
+  onOpenShortcuts?: () => void;
   toolRail: Omit<
     ComponentProps<typeof ToolRail>,
     "zoom" | "onZoomChange" | "onZoomIn" | "onZoomOut" | "onToggleLeftPanel" | "onToggleFormatPanel" | "onToggleShapesPanel"
@@ -111,7 +118,12 @@ export function DiagramWorkspace({
   onApplySettings,
   onApplyStyle,
   onThemeChange,
+  onApplyPalette,
   onPageSetup,
+  onOpenEditStyle,
+  onCanvasAction,
+  onOpenFind,
+  onOpenShortcuts,
   toolRail,
   onDropShape,
   presentOpen = false,
@@ -140,30 +152,61 @@ export function DiagramWorkspace({
   showAdvancedPageTabs: _showAdvancedPageTabs = true,
 }: DiagramWorkspaceProps) {
   const tools = useDiagramToolsOptional();
+  const isClassic = settings.uiMode === "classic";
 
+  // Draw.io behavior: clicking a shape in the sidebar inserts it immediately onto the canvas
   const pickShape = (shape: ShapeDef) => {
-    tools?.setPendingShape(shape.shape);
-    tools?.setDrawingTool("shape-place");
+    tools?.setDrawingTool("select");
+    canvasRef.current?.insertShapeCentered(shape);
+    onDirty();
   };
+
+  const addSelectedToScratchpad = (): ShapeDef | null => {
+    const cell = selection?.cells.find((c) => c.isVertex());
+    if (!cell) return null;
+    const shapeName = String(cell.getStyle()?.shape ?? "rectangle");
+    const found = allShapes().find((s) => s.shape === shapeName);
+    const geo = cell.getGeometry();
+    return {
+      id: `scratch-${crypto.randomUUID()}`,
+      label: found?.label ?? shapeName,
+      shape: shapeName,
+      w: geo?.width ?? found?.w ?? 120,
+      h: geo?.height ?? found?.h ?? 60,
+      category: "scratchpad",
+      preview: found?.preview ?? "rect",
+    };
+  };
+
+  const selStyle = (selection?.style ?? {}) as Record<string, unknown>;
 
   return (
     <>
-      <ToolRail
-        {...toolRail}
-        zoom={zoom}
-        onZoomChange={(z) => {
-          canvasRef.current?.setZoom(z);
-          onZoomChange(z);
-        }}
-        onZoomIn={() => canvasRef.current?.zoomIn()}
-        onZoomOut={() => canvasRef.current?.zoomOut()}
-        onToggleLeftPanel={onToggleShapesPanel}
-        onToggleFormatPanel={onToggleFormatPanel}
-        onToggleShapesPanel={onToggleShapesPanel}
-      />
+      {isClassic || tools?.showPenStrip ? (
+        <ToolRail
+          {...toolRail}
+          zoom={zoom}
+          onZoomChange={(z) => {
+            canvasRef.current?.setZoom(z);
+            onZoomChange(z);
+          }}
+          onZoomIn={() => canvasRef.current?.zoomIn()}
+          onZoomOut={() => canvasRef.current?.zoomOut()}
+          onToggleLeftPanel={onToggleShapesPanel}
+          onToggleFormatPanel={onToggleFormatPanel}
+          onToggleShapesPanel={onToggleShapesPanel}
+        />
+      ) : null}
 
       <div className="relative flex min-h-0 flex-1">
-        {shapesPanelOpen && !readOnly ? <ShapePanel onPickShape={pickShape} /> : null}
+        {shapesPanelOpen && !readOnly ? (
+          <ShapePanel
+            onPickShape={pickShape}
+            onAddSelectedToScratchpad={addSelectedToScratchpad}
+            onClose={onToggleShapesPanel}
+          />
+        ) : null}
+
         <div
           className="relative min-w-0 flex-1"
           onDragOver={(e) => e.preventDefault()}
@@ -177,6 +220,7 @@ export function DiagramWorkspace({
             onGraphReady={onGraphReady}
             onSelectionChange={onSelectionChange}
             onZoomChange={onZoomChange}
+            onCanvasAction={onCanvasAction}
             onShapePlaced={() => {
               tools?.setDrawingTool("select");
               tools?.setPendingShape(null);
@@ -189,6 +233,33 @@ export function DiagramWorkspace({
               visible={Boolean(selection?.cells.length && selBounds && !presentOpen)}
               x={(selBounds?.x ?? 0) + (selBounds?.w ?? 0) / 2}
               y={selBounds?.y ?? 0}
+              isEdge={Boolean(selection?.isEdge && !selection?.isVertex)}
+              fillColor={String(selStyle.fillColor ?? "#dae8fc")}
+              strokeColor={String(selStyle.strokeColor ?? "#6c8ebf")}
+              onFillColor={(c) => onApplyStyle({ fillColor: c })}
+              onStrokeColor={(c) => onApplyStyle({ strokeColor: c })}
+              onEditText={() => canvasRef.current?.startInlineEdit()}
+              onToFront={() => canvasRef.current?.bringToFront()}
+              onToBack={() => canvasRef.current?.sendToBack()}
+              onCopyStyle={() => canvasRef.current?.copyStyle()}
+              onPasteStyle={() => canvasRef.current?.pasteStyle()}
+              onToggleShadow={() => onApplyStyle({ shadow: !selStyle.shadow })}
+              onToggleSketch={() =>
+                onApplyStyle({
+                  diagramSketch: selStyle.diagramSketch === "1" ? "0" : "1",
+                } as Partial<CellStyle>)
+              }
+              onRoutingChange={(routing) =>
+                onApplyStyle({
+                  edgeStyle:
+                    routing === "orthogonal"
+                      ? "orthogonalEdgeStyle"
+                      : routing === "elbow"
+                        ? "elbowEdgeStyle"
+                        : "none",
+                  curved: routing === "curved",
+                })
+              }
               onConnect={() => {
                 tools?.setDrawingTool("connector");
                 canvasRef.current?.setToolMode("connector");
@@ -197,15 +268,9 @@ export function DiagramWorkspace({
               onStyle={onToggleFormatPanel}
               onAiAction={(action, text) => onSelectionAiEdit?.(action, text)}
               onDelete={() => canvasRef.current?.deleteSelection()}
-              locked={
-                String((selection?.style as Record<string, unknown> | undefined)?.diagramLocked) ===
-                "1"
-              }
+              locked={String(selStyle.diagramLocked) === "1"}
               onLock={() => {
-                const locked =
-                  String(
-                    (selection?.style as Record<string, unknown> | undefined)?.diagramLocked
-                  ) === "1";
+                const locked = String(selStyle.diagramLocked) === "1";
                 canvasRef.current?.lockSelection(!locked);
               }}
               onGroup={() => canvasRef.current?.groupSelection()}
@@ -237,6 +302,7 @@ export function DiagramWorkspace({
             onApplyStyle={onApplyStyle}
             onOpenPageSetup={onPageSetup}
             onThemeChange={onThemeChange}
+            onApplyPalette={onApplyPalette}
             elementsPage={elementsPage}
             onSelectElement={onSelectElement}
             onToggleElementLock={onToggleElementLock}
@@ -245,43 +311,89 @@ export function DiagramWorkspace({
             onDistribute={(axis) => canvasRef.current?.distribute(axis)}
             onBringToFront={() => canvasRef.current?.bringToFront()}
             onSendToBack={() => canvasRef.current?.sendToBack()}
+            onBringForward={() => canvasRef.current?.bringForward()}
+            onSendBackward={() => canvasRef.current?.sendBackward()}
+            onRotate90={() => canvasRef.current?.rotate90()}
+            onFlipH={() => canvasRef.current?.flipHorizontal()}
+            onFlipV={() => canvasRef.current?.flipVertical()}
+            onAutosize={() => canvasRef.current?.autosizeSelection()}
             onAutoRoute={() => canvasRef.current?.autoRouteEdges()}
             onClearWaypoints={() => canvasRef.current?.clearWaypoints()}
+            onReverseEdge={() => canvasRef.current?.reverseEdge()}
             onSetEdgeFloating={(f) => canvasRef.current?.setEdgeFloating(f)}
             onGroup={() => canvasRef.current?.groupSelection()}
             onUngroup={() => canvasRef.current?.ungroupSelection()}
+            onRemoveFromGroup={() => canvasRef.current?.removeFromGroup()}
+            onToggleLock={() => {
+              const locked = String(selStyle.diagramLocked) === "1";
+              canvasRef.current?.lockSelection(!locked);
+            }}
+            onClearDefaultStyle={() => canvasRef.current?.clearDefaultStyle()}
+            onOpenEditStyle={onOpenEditStyle}
+            onLayout={(k) => toolRail.onLayout?.(k)}
+            onMagicCleanup={() => canvasRef.current?.magicCleanup()}
+            selectionGeo={canvasRef.current?.getSelectionGeometry() ?? null}
+            onSetGeometry={(x, y, w, h, r) => canvasRef.current?.setCellGeometry(x, y, w, h, r)}
+            selectionMeta={canvasRef.current?.getSelectedMetadata() ?? null}
+            onUpdateMeta={(patch) => canvasRef.current?.updateSelectedMetadata(patch)}
+            onSelectByTag={(tag) => canvasRef.current?.selectByTag(tag)}
+            onToggleTagVisibility={(tag, vis) => canvasRef.current?.setTagVisibility(tag, vis)}
             onAddLayer={onAddLayer}
             onRemoveLayer={onRemoveLayer}
             onRenameLayer={onRenameLayer}
             onToggleLayerVisible={onToggleLayerVisible}
             onToggleLayerLocked={onToggleLayerLocked}
             onSelectLayer={onSelectLayer}
+            onClose={onToggleFormatPanel}
             tab={formatTab}
             onTabChange={onFormatTabChange}
           />
         ) : null}
 
-        {/* AI / Analyze / Versions: one overlay drawer over the right edge */}
-        {sidePanels ? (
-          <div className="pointer-events-none absolute inset-y-0 right-0 z-30 flex w-[min(400px,100%)]">
-            <div className="pointer-events-auto flex h-full w-full min-w-0 shadow-2xl">{sidePanels}</div>
-          </div>
+        {settings.showToolRail && !readOnly ? (
+          <FusionRightToolRail
+            onSelectPanel={(t) => {
+              onFormatTabChange?.(t);
+              if (!formatPanelOpen) onToggleFormatPanel();
+            }}
+            onOpenFind={() => onOpenFind?.()}
+            onOpenAi={() => toolRail.onAiGenerate?.()}
+            onOpenShortcuts={() => onOpenShortcuts?.()}
+            onToggleAppearance={() =>
+              onApplySettings({
+                appearance: settings.appearance === "dark" ? "light" : "dark",
+              })
+            }
+          />
         ) : null}
+
+        {sidePanels}
       </div>
 
-      <PageTabs
-        pages={pages}
-        activePageId={activePageId}
-        onSelect={onSelectPage}
-        onInsert={onInsertPage ?? (() => undefined)}
-        onRename={onRenamePage ?? (() => undefined)}
-        onRemove={onRemovePage ?? (() => undefined)}
-        onDuplicate={onDuplicatePage ?? (() => undefined)}
-        onDeleteAll={onDeleteAllPages ?? (() => undefined)}
-        onSort={onSortPages ?? (() => undefined)}
-        onMove={onMovePage ?? (() => undefined)}
-        onOpenInNewWindow={onOpenInNewWindow ?? (() => undefined)}
-      />
+      {settings.pageTabs !== false ? (
+        <PageTabs
+          pages={pages}
+          activePageId={activePageId}
+          onSelect={onSelectPage}
+          onInsert={(after) => onInsertPage?.(after)}
+          onRename={(id, name) => onRenamePage?.(id, name)}
+          onRemove={(id) => onRemovePage?.(id)}
+          onDuplicate={(id) => onDuplicatePage?.(id)}
+          onDeleteAll={() => onDeleteAllPages?.()}
+          onSort={() => onSortPages?.()}
+          onMove={(id, dir) => onMovePage?.(id, dir)}
+          onOpenInNewWindow={(id) => onOpenInNewWindow?.(id)}
+          zoom={zoom}
+          onZoomChange={(z) => {
+            canvasRef.current?.setZoom(z);
+            onZoomChange(z);
+          }}
+          onZoomIn={() => canvasRef.current?.zoomIn()}
+          onZoomOut={() => canvasRef.current?.zoomOut()}
+          onFitWindow={() => canvasRef.current?.fitToContent()}
+          onResetView={() => canvasRef.current?.resetView()}
+        />
+      ) : null}
     </>
   );
 }

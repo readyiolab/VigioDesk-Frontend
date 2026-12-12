@@ -33,6 +33,7 @@ import {
   toMaxGraph,
   shapeToMaxStyle,
   cellValueToDisplay,
+  encodeCellValue,
   encodeEditedCellValue,
   parseCellValue,
   patchTableCellText,
@@ -42,6 +43,7 @@ import {
   PAPER_SIZES,
 } from "@/lib/diagram/model";
 import { allShapes, type ShapeDef } from "@/lib/diagram/shapes";
+import { getTheme } from "@/lib/diagram/themes";
 import { type StrokePoint, erasePolylineByRadius } from "@/lib/diagram/freehand";
 import { CUSTOM_SHAPE, registerDiagramCustomShapes } from "@/lib/diagram/customShapes";
 import {
@@ -50,6 +52,12 @@ import {
   isConnectableDiagramVertex,
   pinConnectionPoints,
 } from "@/lib/diagram/connectionSetup";
+import { CanvasRulers } from "@/components/diagrams/CanvasRulers";
+import {
+  CanvasContextMenu,
+  type ContextAction,
+  type ContextTarget,
+} from "@/components/diagrams/CanvasContextMenu";
 import { cn } from "@/lib/utils";
 import {
   Dialog,
@@ -111,23 +119,48 @@ const DIR_EXIT: Record<Dir, { exitX: number; exitY: number; entryX: number; entr
 };
 
 const QUICK_SHAPES: { id: string; shape: string; label: string; w: number; h: number; preview: string }[] = [
-  { id: "arrow", shape: "arrow", label: "Arrow", w: 100, h: 40, preview: "→" },
   { id: "rect", shape: "rectangle", label: "Rectangle", w: 120, h: 60, preview: "▭" },
+  { id: "rounded", shape: "rounded", label: "Rounded", w: 120, h: 60, preview: "▢" },
   { id: "ellipse", shape: "ellipse", label: "Ellipse", w: 100, h: 60, preview: "⬭" },
   { id: "diamond", shape: "diamond", label: "Diamond", w: 100, h: 80, preview: "◇" },
+  { id: "cylinder", shape: "cylinder", label: "Database", w: 80, h: 90, preview: "⛁" },
+  { id: "text", shape: "text", label: "Text", w: 100, h: 36, preview: "T" },
 ];
+
+const KIND_SOFT_COLORS: Record<string, { fill: string; stroke: string; font: string }> = {
+  decision: { fill: "#fff2cc", stroke: "#d6b656", font: "#333333" },
+  diamond: { fill: "#fff2cc", stroke: "#d6b656", font: "#333333" },
+  rhombus: { fill: "#fff2cc", stroke: "#d6b656", font: "#333333" },
+  terminator: { fill: "#d5e8d4", stroke: "#82b366", font: "#1e293b" },
+  ellipse: { fill: "#d5e8d4", stroke: "#82b366", font: "#1e293b" },
+  cylinder: { fill: "#e1d5e7", stroke: "#9673a6", font: "#1e293b" },
+  cloud: { fill: "#f5f5f5", stroke: "#666666", font: "#333333" },
+  note: { fill: "#fff9c4", stroke: "#d6b656", font: "#333333" },
+  stickyNote: { fill: "#fff59d", stroke: "#eab308", font: "#422006" },
+  callout: { fill: "#ffe6cc", stroke: "#d79b00", font: "#333333" },
+  firewall: { fill: "#f8cecc", stroke: "#b85450", font: "#333333" },
+};
 
 const PAGE_MARGIN = 40;
 
 function getPaperSize(settings?: DiagramSettings) {
   const paper = settings?.paper ?? "a4-portrait";
+  let base: { w: number; h: number };
   if (paper === "custom") {
-    return {
+    base = {
       w: settings?.pageWidth ?? PAPER_SIZES["a4-portrait"].w,
       h: settings?.pageHeight ?? PAPER_SIZES["a4-portrait"].h,
     };
+  } else {
+    base = PAPER_SIZES[paper as keyof typeof PAPER_SIZES] ?? PAPER_SIZES["a4-portrait"];
   }
-  return PAPER_SIZES[paper as keyof typeof PAPER_SIZES] ?? PAPER_SIZES["a4-portrait"];
+  if (settings?.orientation === "landscape" && base.w < base.h) {
+    return { w: base.h, h: base.w };
+  }
+  if (settings?.orientation === "portrait" && base.w > base.h && !paper.startsWith("widescreen") && paper !== "standard-4-3") {
+    return { w: base.h, h: base.w };
+  }
+  return base;
 }
 
 /** Place the white page in the middle of the gray workspace (draw.io-style). */
@@ -466,6 +499,8 @@ export type DiagramCanvasHandle = {
   loadPage: (page: DiagramPage, opts?: { fit?: boolean }) => void;
   serializePage: (meta: Pick<DiagramPage, "id" | "name">) => DiagramPage | null;
   addShape: (def: ShapeDef, at?: { x: number; y: number }) => void;
+  /** Insert centered in current viewport (staggered), select, and focus — draw.io click-to-add. */
+  insertShapeCentered: (def: ShapeDef) => void;
   /** Place shape at client (screen) coords — accounts for zoom/pan/scroll. */
   addShapeAtClient: (def: ShapeDef, clientX: number, clientY: number) => void;
   addConnectedShape: (
@@ -482,11 +517,45 @@ export type DiagramCanvasHandle = {
   zoomOut: () => void;
   setZoom: (factor: number) => void;
   getZoom: () => number;
+  resetView: () => void;
+  fitPageWidth: () => void;
   bringToFront: () => void;
   sendToBack: () => void;
+  bringForward: () => void;
+  sendBackward: () => void;
+  rotate90: () => void;
+  flipHorizontal: () => void;
+  flipVertical: () => void;
+  autosizeSelection: () => void;
   selectAll: () => void;
+  selectVertices: () => void;
+  selectEdges: () => void;
+  selectNone: () => void;
   clearSelection: () => void;
   applyStyle: (patch: Partial<CellStyle>) => void;
+  copyStyle: () => void;
+  pasteStyle: () => void;
+  hasCopiedStyle: () => boolean;
+  setAsDefaultStyle: () => void;
+  clearDefaultStyle: () => void;
+  reverseEdge: () => void;
+  setCellGeometry: (x: number, y: number, w: number, h: number, rotation?: number) => void;
+  getSelectionGeometry: () => { x: number; y: number; w: number; h: number; rotation: number } | null;
+  updateSelectedMetadata: (patch: {
+    data?: Record<string, string>;
+    tooltip?: string;
+    link?: string;
+    tags?: string[];
+  }) => void;
+  getSelectedMetadata: () => {
+    data: Record<string, string>;
+    tooltip: string;
+    link: string;
+    tags: string[];
+    label: string;
+  } | null;
+  selectByTag: (tag: string) => void;
+  setTagVisibility: (tag: string, visible: boolean) => void;
   align: (dir: "left" | "center" | "right" | "top" | "middle" | "bottom") => void;
   distribute: (axis: "h" | "v") => void;
   autoLayout: () => void;
@@ -535,6 +604,7 @@ export type DiagramCanvasHandle = {
   setCellLockedById: (id: string, locked: boolean) => void;
   groupSelection: () => void;
   ungroupSelection: () => void;
+  removeFromGroup: () => void;
   /** Clear waypoints and let orthogonal router recompute (draw.io auto-route). */
   autoRouteEdges: () => void;
   /** Remove bend points from selected edges. */
@@ -545,6 +615,7 @@ export type DiagramCanvasHandle = {
   findByLabel: (query: string) => string[];
   /** Replace label text on matching cells; returns count replaced. */
   replaceLabels: (find: string, replace: string, all?: boolean) => number;
+  startInlineEdit: () => void;
 };
 
 type HoverUi = {
@@ -563,6 +634,7 @@ type Props = {
   onZoomChange?: (zoom: number) => void;
   onShapePlaced?: () => void;
   onGraphReady?: () => void;
+  onCanvasAction?: (action: ContextAction) => void;
   readOnly?: boolean;
 };
 
@@ -580,6 +652,85 @@ function resolveShapeDef(shapeName: string): ShapeDef {
   };
 }
 
+function buildVertexStyleFromDef(
+  def: ShapeDef,
+  settings?: DiagramSettings,
+  defaultOverride?: Partial<CellStyle> | null
+): CellStyle {
+  const mapped = shapeToMaxStyle(def.shape);
+  const theme = getTheme(settings?.theme);
+  const autoSoft = settings?.automaticDefaultStyle !== false;
+  const soft = autoSoft ? KIND_SOFT_COLORS[def.shape] : undefined;
+  const isText = def.shape === "text";
+  const ds = def.defaultStyle;
+  const ov = defaultOverride ?? undefined;
+
+  const fillColor =
+    ov?.fillColor ??
+    ds?.fillColor ??
+    soft?.fill ??
+    mapped.fillColor ??
+    (isText ? "none" : theme.defaultFill);
+  const strokeColor =
+    ov?.strokeColor ??
+    ds?.strokeColor ??
+    soft?.stroke ??
+    mapped.strokeColor ??
+    (isText ? "none" : theme.defaultStroke);
+  const fontColor =
+    ov?.fontColor ??
+    ds?.fontColor ??
+    soft?.font ??
+    mapped.fontColor ??
+    theme.defaultFontColor;
+
+  const style: CellStyle = {
+    ...mapped,
+    fillColor,
+    strokeColor,
+    strokeWidth: ov?.strokeWidth ?? theme.strokeWidth ?? 1.5,
+    fontSize: ov?.fontSize ?? 12,
+    fontColor,
+    fontFamily: ov?.fontFamily ?? theme.fontFamily ?? "Helvetica",
+    whiteSpace: "wrap",
+    ...(ds?.dashed ? { dashed: true } : {}),
+    ...(typeof ds?.fontStyle === "number" ? { fontStyle: ds.fontStyle } : {}),
+    ...(typeof ds?.rounded === "boolean"
+      ? { rounded: ds.rounded }
+      : settings?.rounded && def.shape === "rectangle"
+        ? { rounded: true, arcSize: 16 }
+        : {}),
+    ...(settings?.shadow || ov?.shadow ? { shadow: true } : {}),
+  };
+  const rec = style as Record<string, unknown>;
+  if (settings?.sketch) rec.diagramSketch = "1";
+  return style;
+}
+
+function syncSvgEffects(graph: Graph, settings?: DiagramSettings) {
+  const parent = graph.getDefaultParent();
+  const cells = graph.getChildCells(parent, true, true);
+  const globalSketch = Boolean(settings?.sketch);
+  const flowOn = settings?.flowAnimations !== false;
+  for (const cell of cells) {
+    const state = graph.getView().getState(cell);
+    const shapeNode = (state?.shape as { node?: Element | null } | null)?.node;
+    if (!shapeNode) continue;
+    const st = (cell.getStyle() ?? {}) as Record<string, unknown>;
+    const isSketch = globalSketch || st.diagramSketch === "1" || st.diagramSketch === true;
+    if (isSketch) {
+      shapeNode.setAttribute("filter", "url(#diagram-sketch-filter)");
+    } else if (shapeNode.getAttribute("filter") === "url(#diagram-sketch-filter)") {
+      shapeNode.removeAttribute("filter");
+    }
+
+    if (cell.isEdge()) {
+      const isFlow = flowOn && (st.diagramFlowAnimation === "1" || st.diagramFlowAnimation === true);
+      shapeNode.classList.toggle("diagram-flow-edge", isFlow);
+    }
+  }
+}
+
 export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function DiagramCanvas(
   {
     className,
@@ -589,6 +740,7 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
     onZoomChange,
     onShapePlaced,
     onGraphReady,
+    onCanvasAction,
     readOnly = false,
   },
   ref
@@ -603,6 +755,20 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
   settingsRef.current = settings;
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
+  const onCanvasActionRef = useRef(onCanvasAction);
+  onCanvasActionRef.current = onCanvasAction;
+  const copiedStyleRef = useRef<Partial<CellStyle> | null>(null);
+  const defaultVertexStyleRef = useRef<Partial<CellStyle> | null>(null);
+  const insertStaggerRef = useRef(0);
+  const [contextTarget, setContextTarget] = useState<ContextTarget | null>(null);
+  const [rulerState, setRulerState] = useState({
+    scale: 1,
+    tx: 0,
+    ty: 0,
+    w: 800,
+    h: 600,
+  });
+  const [rulerCursor, setRulerCursor] = useState<{ x: number; y: number } | null>(null);
 
   const [hoverUi, setHoverUi] = useState<HoverUi | null>(null);
   const [paletteDir, setPaletteDir] = useState<Dir | null>(null);
@@ -813,6 +979,16 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
 
     // Never show raw JSON payloads as labels (table/freehand/container)
     graph.convertValueToString = (cell: Cell) => cellValueToDisplay(cell.getValue());
+    (graph as Graph & { getTooltipForCell?: (cell: Cell) => string }).getTooltipForCell = (
+      cell: Cell
+    ) => {
+      if (settingsRef.current?.tooltips === false) return "";
+      const parsed = parseCellValue(cell.getValue());
+      const parts: string[] = [];
+      if (parsed.tooltip) parts.push(parsed.tooltip);
+      if (parsed.link) parts.push(`Link: ${parsed.link}`);
+      return parts.join("\n");
+    };
     const baseIsHtmlLabel = graph.isHtmlLabel.bind(graph);
     graph.isHtmlLabel = (cell: Cell) => {
       const kind = parseCellValue(cell.getValue()).kind;
@@ -869,14 +1045,32 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
     graph.getDataModel().addListener(InternalEvent.UNDO, listener as never);
     graph.getView().addListener(InternalEvent.UNDO, listener as never);
 
+    const syncRuler = () => {
+      const tr = graph.getView().getTranslate();
+      const root = rootRef.current;
+      setRulerState({
+        scale: graph.getView().getScale(),
+        tx: tr.x,
+        ty: tr.y,
+        w: root?.clientWidth ?? 800,
+        h: root?.clientHeight ?? 600,
+      });
+    };
+
     graph.getView().addListener(InternalEvent.SCALE, () => {
       syncPaperOverlay(graph, paperRef.current);
+      syncRuler();
+      syncSvgEffects(graph, settingsRef.current);
       onZoomChangeRef.current?.(graph.getView().getScale());
       emitSelectionRef.current();
     });
     graph.getView().addListener(InternalEvent.TRANSLATE, () => {
       syncPaperOverlay(graph, paperRef.current);
+      syncRuler();
       emitSelectionRef.current();
+    });
+    graph.getDataModel().addListener(InternalEvent.CHANGE, () => {
+      requestAnimationFrame(() => syncSvgEffects(graph, settingsRef.current));
     });
 
     const refreshHover = () => {
@@ -1312,6 +1506,14 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
       lastContainerSizeRef.current = { w: cw, h: ch };
       graph.sizeDidChange();
       syncPaperOverlay(graph, paperRef.current);
+      const tr2 = graph.getView().getTranslate();
+      setRulerState({
+        scale: graph.getView().getScale(),
+        tx: tr2.x,
+        ty: tr2.y,
+        w: cw,
+        h: ch,
+      });
     });
     ro.observe(root);
     return () => ro.disconnect();
@@ -1351,6 +1553,7 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
       centerPageInViewport(graph, settings);
     }
     syncPaperOverlay(graph, paperRef.current);
+    syncSvgEffects(graph, settings);
     if (settings?.connectionArrows === false) {
       setHoverUi(null);
       setPaletteDir(null);
@@ -1366,32 +1569,24 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
       const geo = source.getGeometry();
       if (!geo) return;
       const meta = DIR_EXIT[dir];
-      const qs = QUICK_SHAPES.find((s) => s.shape === shapeName) ?? QUICK_SHAPES[1]!;
-      const w = qs.w;
-      const h = qs.h;
-      const x = geo.x + (geo.width - w) / 2 + meta.dx;
-      const y = geo.y + (geo.height - h) / 2 + meta.dy;
+      const qs = QUICK_SHAPES.find((s) => s.shape === shapeName);
+      const def = resolveShapeDef(shapeName);
+      const w = qs?.w ?? def.w ?? geo.width;
+      const h = qs?.h ?? def.h ?? geo.height;
+      const grid = graph.getGridSize() || 10;
+      const x = snapToGrid(geo.x + (geo.width - w) / 2 + meta.dx, grid);
+      const y = snapToGrid(geo.y + (geo.height - h) / 2 + meta.dy, grid);
       const parent = graph.getDefaultParent();
-      const style: CellStyle = {
-        shape:
-          shapeName === "diamond"
-            ? "rhombus"
-            : shapeName === "arrow"
-              ? "arrow"
-              : (shapeName as CellStyle["shape"]),
-        fillColor: "#dae8fc",
-        strokeColor: "#6c8ebf",
-        strokeWidth: 1.5,
-        fontSize: 12,
-        fontColor: "#333333",
-        whiteSpace: "wrap",
-      };
+      const style = buildVertexStyleFromDef(def, settingsRef.current, defaultVertexStyleRef.current);
+      if (pageMetaRef.current.activeLayerId) {
+        (style as Record<string, unknown>).diagramLayerId = pageMetaRef.current.activeLayerId;
+      }
       graph.getDataModel().beginUpdate();
       try {
         const target = graph.insertVertex({
           parent,
           id: crypto.randomUUID(),
-          value: "",
+          value: def.defaultLabel ?? "",
           position: [x, y],
           size: [w, h],
           style,
@@ -1443,27 +1638,56 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
       const h = def.h ?? 60;
       const x = at?.x ?? 80 + Math.random() * 40;
       const y = at?.y ?? 80 + Math.random() * 40;
-      const mapped = shapeToMaxStyle(def.shape);
-      const style: CellStyle = {
-        ...mapped,
-        fillColor: mapped.fillColor ?? "#dae8fc",
-        strokeColor: mapped.strokeColor ?? "#6c8ebf",
-        strokeWidth: 1.5,
-        fontSize: 12,
-        fontColor: "#333333",
-        whiteSpace: "wrap",
-      };
+      const style = buildVertexStyleFromDef(def, settingsRef.current, defaultVertexStyleRef.current);
       if (pageMetaRef.current.activeLayerId) {
         (style as Record<string, unknown>).diagramLayerId = pageMetaRef.current.activeLayerId;
       }
-      graph.insertVertex({
+      const cell = graph.insertVertex({
         parent,
         id: crypto.randomUUID(),
-        value: def.label === "Text" || def.shape === "text" ? "Text" : "",
+        value: def.defaultLabel ?? (def.label === "Text" || def.shape === "text" ? "Text" : ""),
         position: [x, y],
         size: [w, h],
         style,
       });
+      graph.setSelectionCell(cell);
+      onDirtyRef.current?.();
+    },
+    insertShapeCentered: (def) => {
+      const graph = graphRef.current;
+      const root = rootRef.current;
+      if (!graph || readOnlyRef.current) return;
+      const parent = graph.getDefaultParent();
+      const w = def.w ?? 120;
+      const h = def.h ?? 60;
+      const scale = graph.getView().getScale() || 1;
+      const tr = graph.getView().getTranslate();
+      const cw = root?.clientWidth ?? 800;
+      const ch = root?.clientHeight ?? 600;
+      const stagger = (insertStaggerRef.current++ % 6) * 20;
+      const grid = graph.getGridSize() || 10;
+      const cx = cw / 2 / scale - tr.x - w / 2 + stagger;
+      const cy = ch / 2 / scale - tr.y - h / 2 + stagger;
+      const x = snapToGrid(cx, grid);
+      const y = snapToGrid(cy, grid);
+      const style = buildVertexStyleFromDef(def, settingsRef.current, defaultVertexStyleRef.current);
+      if (pageMetaRef.current.activeLayerId) {
+        (style as Record<string, unknown>).diagramLayerId = pageMetaRef.current.activeLayerId;
+      }
+      graph.getDataModel().beginUpdate();
+      try {
+        const cell = graph.insertVertex({
+          parent,
+          id: crypto.randomUUID(),
+          value: def.defaultLabel ?? (def.label === "Text" || def.shape === "text" ? "Text" : ""),
+          position: [x, y],
+          size: [w, h],
+          style,
+        });
+        graph.setSelectionCell(cell);
+      } finally {
+        graph.getDataModel().endUpdate();
+      }
       onDirtyRef.current?.();
     },
     addShapeAtClient: (def, clientX, clientY) => {
@@ -1476,27 +1700,19 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
       const grid = graph.getGridSize();
       const x = snapToGrid(pt.x - w / 2, grid);
       const y = snapToGrid(pt.y - h / 2, grid);
-      const mapped = shapeToMaxStyle(def.shape);
-      const style: CellStyle = {
-        ...mapped,
-        fillColor: mapped.fillColor ?? "#dae8fc",
-        strokeColor: mapped.strokeColor ?? "#6c8ebf",
-        strokeWidth: 1.5,
-        fontSize: 12,
-        fontColor: "#333333",
-        whiteSpace: "wrap",
-      };
+      const style = buildVertexStyleFromDef(def, settingsRef.current, defaultVertexStyleRef.current);
       if (pageMetaRef.current.activeLayerId) {
         (style as Record<string, unknown>).diagramLayerId = pageMetaRef.current.activeLayerId;
       }
-      graph.insertVertex({
+      const cell = graph.insertVertex({
         parent: graph.getDefaultParent(),
         id: crypto.randomUUID(),
-        value: def.label === "Text" || def.shape === "text" ? "Text" : "",
+        value: def.defaultLabel ?? (def.label === "Text" || def.shape === "text" ? "Text" : ""),
         position: [x, y],
         size: [w, h],
         style,
       });
+      graph.setSelectionCell(cell);
       onDirtyRef.current?.();
     },
     addConnectedShape: (fromCellId, dir, shape) => {
@@ -1525,6 +1741,26 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
       onZoomChange?.(factor);
     },
     getZoom: () => graphRef.current?.getView().getScale() ?? 1,
+    resetView: () => {
+      const graph = graphRef.current;
+      if (!graph) return;
+      graph.getView().setScale(1);
+      centerPageInViewport(graph, settingsRef.current);
+      syncPaperOverlay(graph, paperRef.current);
+      onZoomChange?.(1);
+    },
+    fitPageWidth: () => {
+      const graph = graphRef.current;
+      if (!graph) return;
+      const paper = getPaperSize(settingsRef.current);
+      const w = settingsRef.current?.orientation === "landscape" ? paper.h : paper.w;
+      const cw = graph.container?.clientWidth ?? 800;
+      const scale = Math.max(0.2, Math.min(2, (cw - 64) / w));
+      graph.getView().setScale(scale);
+      centerPageInViewport(graph, settingsRef.current);
+      syncPaperOverlay(graph, paperRef.current);
+      onZoomChange?.(scale);
+    },
     bringToFront: () => {
       const graph = graphRef.current;
       if (!graph) return;
@@ -1537,11 +1773,131 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
       graph.orderCells(true, graph.getSelectionCells());
       onDirty?.();
     },
+    bringForward: () => {
+      const graph = graphRef.current;
+      if (!graph || readOnlyRef.current) return;
+      const cells = graph.getSelectionCells();
+      if (!cells.length) return;
+      const parent = graph.getDefaultParent();
+      const children = graph.getChildCells(parent, true, true);
+      graph.getDataModel().beginUpdate();
+      try {
+        for (const c of cells) {
+          const idx = children.indexOf(c);
+          if (idx >= 0 && idx < children.length - 1) {
+            graph.getDataModel().add(parent, c, idx + 1);
+          }
+        }
+      } finally {
+        graph.getDataModel().endUpdate();
+      }
+      onDirty?.();
+    },
+    sendBackward: () => {
+      const graph = graphRef.current;
+      if (!graph || readOnlyRef.current) return;
+      const cells = graph.getSelectionCells();
+      if (!cells.length) return;
+      const parent = graph.getDefaultParent();
+      const children = graph.getChildCells(parent, true, true);
+      graph.getDataModel().beginUpdate();
+      try {
+        for (const c of cells) {
+          const idx = children.indexOf(c);
+          if (idx > 0) {
+            graph.getDataModel().add(parent, c, idx - 1);
+          }
+        }
+      } finally {
+        graph.getDataModel().endUpdate();
+      }
+      onDirty?.();
+    },
+    rotate90: () => {
+      const graph = graphRef.current;
+      if (!graph || readOnlyRef.current) return;
+      const cells = graph.getSelectionCells().filter((c) => c.isVertex());
+      if (!cells.length) return;
+      graph.getDataModel().beginUpdate();
+      try {
+        for (const cell of cells) {
+          const st = cell.getStyle() ?? {};
+          const cur = typeof st.rotation === "number" ? st.rotation : 0;
+          const nextRot = (cur + 90) % 360;
+          graph.getDataModel().setStyle(cell, { ...st, rotation: nextRot });
+        }
+      } finally {
+        graph.getDataModel().endUpdate();
+      }
+      emitSelection();
+      onDirty?.();
+    },
+    flipHorizontal: () => {
+      const graph = graphRef.current;
+      if (!graph || readOnlyRef.current) return;
+      const cells = graph.getSelectionCells().filter((c) => c.isVertex());
+      if (!cells.length) return;
+      graph.getDataModel().beginUpdate();
+      try {
+        for (const cell of cells) {
+          const st = cell.getStyle() ?? {};
+          graph.getDataModel().setStyle(cell, { ...st, flipH: !st.flipH });
+        }
+      } finally {
+        graph.getDataModel().endUpdate();
+      }
+      emitSelection();
+      onDirty?.();
+    },
+    flipVertical: () => {
+      const graph = graphRef.current;
+      if (!graph || readOnlyRef.current) return;
+      const cells = graph.getSelectionCells().filter((c) => c.isVertex());
+      if (!cells.length) return;
+      graph.getDataModel().beginUpdate();
+      try {
+        for (const cell of cells) {
+          const st = cell.getStyle() ?? {};
+          graph.getDataModel().setStyle(cell, { ...st, flipV: !st.flipV });
+        }
+      } finally {
+        graph.getDataModel().endUpdate();
+      }
+      emitSelection();
+      onDirty?.();
+    },
+    autosizeSelection: () => {
+      const graph = graphRef.current;
+      if (!graph || readOnlyRef.current) return;
+      const cells = graph.getSelectionCells().filter((c) => c.isVertex());
+      if (!cells.length) return;
+      graph.getDataModel().beginUpdate();
+      try {
+        for (const cell of cells) {
+          graph.updateCellSize(cell, true);
+        }
+      } finally {
+        graph.getDataModel().endUpdate();
+      }
+      emitSelection();
+      onDirty?.();
+    },
     selectAll: () => {
       const graph = graphRef.current;
       if (!graph) return;
       graph.selectAll(graph.getDefaultParent());
     },
+    selectVertices: () => {
+      const graph = graphRef.current;
+      if (!graph) return;
+      graph.setSelectionCells(graph.getChildVertices(graph.getDefaultParent()));
+    },
+    selectEdges: () => {
+      const graph = graphRef.current;
+      if (!graph) return;
+      graph.setSelectionCells(graph.getChildEdges(graph.getDefaultParent()));
+    },
+    selectNone: () => graphRef.current?.clearSelection(),
     clearSelection: () => graphRef.current?.clearSelection(),
     applyStyle: (patch) => {
       const graph = graphRef.current;
@@ -1557,8 +1913,182 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
       } finally {
         graph.getDataModel().endUpdate();
       }
+      requestAnimationFrame(() => syncSvgEffects(graph, settingsRef.current));
       emitSelection();
       onDirty?.();
+    },
+    copyStyle: () => {
+      const graph = graphRef.current;
+      const cell = graph?.getSelectionCells()[0];
+      if (!cell) return;
+      const st = { ...(cell.getStyle() ?? {}) };
+      delete (st as Record<string, unknown>).shape;
+      copiedStyleRef.current = st;
+    },
+    pasteStyle: () => {
+      const graph = graphRef.current;
+      if (!graph || readOnlyRef.current || !copiedStyleRef.current) return;
+      const cells = graph.getSelectionCells();
+      if (!cells.length) return;
+      graph.getDataModel().beginUpdate();
+      try {
+        for (const cell of cells) {
+          const cur = cell.getStyle() ?? {};
+          graph.getDataModel().setStyle(cell, { ...cur, ...copiedStyleRef.current });
+        }
+      } finally {
+        graph.getDataModel().endUpdate();
+      }
+      requestAnimationFrame(() => syncSvgEffects(graph, settingsRef.current));
+      emitSelection();
+      onDirty?.();
+    },
+    hasCopiedStyle: () => Boolean(copiedStyleRef.current),
+    setAsDefaultStyle: () => {
+      const graph = graphRef.current;
+      const cell = graph?.getSelectionCells().find((c) => c.isVertex());
+      if (!cell) return;
+      const st = { ...(cell.getStyle() ?? {}) };
+      defaultVertexStyleRef.current = {
+        fillColor: st.fillColor,
+        strokeColor: st.strokeColor,
+        strokeWidth: st.strokeWidth,
+        fontColor: st.fontColor,
+        fontFamily: st.fontFamily,
+        fontSize: st.fontSize,
+        shadow: st.shadow,
+      };
+    },
+    clearDefaultStyle: () => {
+      defaultVertexStyleRef.current = null;
+    },
+    reverseEdge: () => {
+      const graph = graphRef.current;
+      if (!graph || readOnlyRef.current) return;
+      const edges = graph.getSelectionCells().filter((c) => c.isEdge());
+      if (!edges.length) return;
+      graph.getDataModel().beginUpdate();
+      try {
+        for (const edge of edges) {
+          const src = edge.getTerminal(true);
+          const trg = edge.getTerminal(false);
+          if (!src || !trg) continue;
+          graph.getDataModel().setTerminal(edge, trg, true);
+          graph.getDataModel().setTerminal(edge, src, false);
+        }
+      } finally {
+        graph.getDataModel().endUpdate();
+      }
+      emitSelection();
+      onDirty?.();
+    },
+    setCellGeometry: (x, y, w, h, rotation) => {
+      const graph = graphRef.current;
+      if (!graph || readOnlyRef.current) return;
+      const cell = graph.getSelectionCells().find((c) => c.isVertex());
+      if (!cell) return;
+      const geo = cell.getGeometry()?.clone();
+      if (!geo) return;
+      geo.x = x;
+      geo.y = y;
+      geo.width = Math.max(8, w);
+      geo.height = Math.max(8, h);
+      graph.getDataModel().beginUpdate();
+      try {
+        graph.getDataModel().setGeometry(cell, geo);
+        if (typeof rotation === "number" && Number.isFinite(rotation)) {
+          graph.getDataModel().setStyle(cell, { ...(cell.getStyle() ?? {}), rotation });
+        }
+      } finally {
+        graph.getDataModel().endUpdate();
+      }
+      emitSelection();
+      onDirty?.();
+    },
+    getSelectionGeometry: () => {
+      const graph = graphRef.current;
+      const cell = graph?.getSelectionCells().find((c) => c.isVertex());
+      if (!cell) return null;
+      const geo = cell.getGeometry();
+      if (!geo) return null;
+      const st = cell.getStyle() ?? {};
+      return {
+        x: Math.round(geo.x),
+        y: Math.round(geo.y),
+        w: Math.round(geo.width),
+        h: Math.round(geo.height),
+        rotation: typeof st.rotation === "number" ? st.rotation : 0,
+      };
+    },
+    updateSelectedMetadata: (patch) => {
+      const graph = graphRef.current;
+      if (!graph || readOnlyRef.current) return;
+      const cells = graph.getSelectionCells();
+      if (!cells.length) return;
+      graph.getDataModel().beginUpdate();
+      try {
+        for (const cell of cells) {
+          const parsed = parseCellValue(cell.getValue());
+          const next = encodeCellValue({
+            kind: parsed.kind,
+            label: parsed.label,
+            freehand: parsed.freehand,
+            table: parsed.table,
+            container: parsed.container,
+            data: patch.data !== undefined ? patch.data : parsed.data,
+            tooltip: patch.tooltip !== undefined ? patch.tooltip : parsed.tooltip,
+            link: patch.link !== undefined ? patch.link : parsed.link,
+            tags: patch.tags !== undefined ? patch.tags : parsed.tags,
+          });
+          graph.getDataModel().setValue(cell, next);
+        }
+      } finally {
+        graph.getDataModel().endUpdate();
+      }
+      emitSelection();
+      onDirty?.();
+    },
+    getSelectedMetadata: () => {
+      const graph = graphRef.current;
+      const cell = graph?.getSelectionCells()[0];
+      if (!cell) return null;
+      const parsed = parseCellValue(cell.getValue());
+      return {
+        label: parsed.label,
+        data: parsed.data ?? {},
+        tooltip: parsed.tooltip ?? "",
+        link: parsed.link ?? "",
+        tags: parsed.tags ?? [],
+      };
+    },
+    selectByTag: (tag) => {
+      const graph = graphRef.current;
+      if (!graph) return;
+      const cells = graph.getChildCells(graph.getDefaultParent(), true, true);
+      const matches = cells.filter((c) => (parseCellValue(c.getValue()).tags ?? []).includes(tag));
+      graph.setSelectionCells(matches);
+    },
+    setTagVisibility: (tag, visible) => {
+      const graph = graphRef.current;
+      if (!graph) return;
+      const cells = graph.getChildCells(graph.getDefaultParent(), true, true);
+      graph.getDataModel().beginUpdate();
+      try {
+        for (const cell of cells) {
+          if ((parseCellValue(cell.getValue()).tags ?? []).includes(tag)) {
+            graph.getDataModel().setVisible(cell, visible);
+          }
+        }
+      } finally {
+        graph.getDataModel().endUpdate();
+      }
+      onDirty?.();
+    },
+    startInlineEdit: () => {
+      const graph = graphRef.current;
+      const cell = graph?.getSelectionCells()[0];
+      if (!graph || !cell || readOnlyRef.current) return;
+      graph.startEditingAtCell(cell);
     },
     align: (dir) => {
       const graph = graphRef.current;
@@ -2401,6 +2931,18 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
         /* ignore */
       }
     },
+    removeFromGroup: () => {
+      const graph = graphRef.current;
+      if (!graph || readOnlyRef.current) return;
+      try {
+        const cells = graph.getSelectionCells();
+        if (!cells.length) return;
+        graph.removeCellsFromParent(cells);
+        onDirtyRef.current?.();
+      } catch {
+        /* ignore */
+      }
+    },
     autoRouteEdges: () => {
       const graph = graphRef.current;
       if (!graph || readOnlyRef.current) return;
@@ -2528,20 +3070,411 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
     },
   }));
 
-  const paper = settings?.paper ?? "a4-portrait";
-  const size =
-    paper === "custom"
-      ? {
-          w: settings?.pageWidth ?? PAPER_SIZES["a4-portrait"].w,
-          h: settings?.pageHeight ?? PAPER_SIZES["a4-portrait"].h,
+  const size = getPaperSize(settings);
+  const isDarkAppearance =
+    settings?.appearance === "dark" ||
+    (settings?.appearance === "automatic" &&
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-color-scheme: dark)").matches);
+
+  const handleContextAction = (action: ContextAction, target: ContextTarget) => {
+    const graph = graphRef.current;
+    if (!graph) return;
+    const exec = (fn: () => void) => {
+      fn();
+      onDirty?.();
+    };
+    switch (action) {
+      case "cut":
+        Clipboard.cut(graph, graph.getSelectionCells());
+        onDirty?.();
+        return;
+      case "copy":
+        Clipboard.copy(graph, graph.getSelectionCells());
+        return;
+      case "paste":
+        Clipboard.paste(graph);
+        onDirty?.();
+        return;
+      case "duplicate": {
+        const cells = graph.getSelectionCells();
+        if (cells.length) {
+          Clipboard.copy(graph, cells);
+          Clipboard.paste(graph);
+          onDirty?.();
         }
-      : PAPER_SIZES[paper as keyof typeof PAPER_SIZES] ?? PAPER_SIZES["a4-portrait"];
+        return;
+      }
+      case "delete":
+        graph.removeCells(graph.getSelectionCells());
+        onDirty?.();
+        return;
+      case "select-all":
+        graph.selectAll(graph.getDefaultParent());
+        return;
+      case "select-vertices":
+        graph.setSelectionCells(graph.getChildVertices(graph.getDefaultParent()));
+        return;
+      case "select-edges":
+        graph.setSelectionCells(graph.getChildEdges(graph.getDefaultParent()));
+        return;
+      case "select-none":
+        graph.clearSelection();
+        return;
+      case "edit-text": {
+        const cell = graph.getSelectionCells()[0];
+        if (cell) graph.startEditingAtCell(cell);
+        return;
+      }
+      case "copy-style": {
+        const cell = graph.getSelectionCells()[0];
+        if (cell) {
+          const st = { ...(cell.getStyle() ?? {}) };
+          delete (st as Record<string, unknown>).shape;
+          copiedStyleRef.current = st;
+        }
+        return;
+      }
+      case "paste-style": {
+        if (!copiedStyleRef.current) return;
+        exec(() => {
+          graph.getDataModel().beginUpdate();
+          try {
+            for (const c of graph.getSelectionCells()) {
+              graph.getDataModel().setStyle(c, { ...(c.getStyle() ?? {}), ...copiedStyleRef.current });
+            }
+          } finally {
+            graph.getDataModel().endUpdate();
+          }
+          emitSelection();
+        });
+        return;
+      }
+      case "to-front":
+        exec(() => graph.orderCells(false, graph.getSelectionCells()));
+        return;
+      case "to-back":
+        exec(() => graph.orderCells(true, graph.getSelectionCells()));
+        return;
+      case "bring-forward": {
+        const cells = graph.getSelectionCells();
+        const parent = graph.getDefaultParent();
+        const children = graph.getChildCells(parent, true, true);
+        exec(() => {
+          graph.getDataModel().beginUpdate();
+          try {
+            for (const c of cells) {
+              const idx = children.indexOf(c);
+              if (idx >= 0 && idx < children.length - 1) graph.getDataModel().add(parent, c, idx + 1);
+            }
+          } finally {
+            graph.getDataModel().endUpdate();
+          }
+        });
+        return;
+      }
+      case "send-backward": {
+        const cells = graph.getSelectionCells();
+        const parent = graph.getDefaultParent();
+        const children = graph.getChildCells(parent, true, true);
+        exec(() => {
+          graph.getDataModel().beginUpdate();
+          try {
+            for (const c of cells) {
+              const idx = children.indexOf(c);
+              if (idx > 0) graph.getDataModel().add(parent, c, idx - 1);
+            }
+          } finally {
+            graph.getDataModel().endUpdate();
+          }
+        });
+        return;
+      }
+      case "rotate-90":
+        exec(() => {
+          graph.getDataModel().beginUpdate();
+          try {
+            for (const c of graph.getSelectionCells().filter((x) => x.isVertex())) {
+              const st = c.getStyle() ?? {};
+              const cur = typeof st.rotation === "number" ? st.rotation : 0;
+              graph.getDataModel().setStyle(c, { ...st, rotation: (cur + 90) % 360 });
+            }
+          } finally {
+            graph.getDataModel().endUpdate();
+          }
+          emitSelection();
+        });
+        return;
+      case "flip-h":
+        exec(() => {
+          graph.getDataModel().beginUpdate();
+          try {
+            for (const c of graph.getSelectionCells().filter((x) => x.isVertex())) {
+              const st = c.getStyle() ?? {};
+              graph.getDataModel().setStyle(c, { ...st, flipH: !st.flipH });
+            }
+          } finally {
+            graph.getDataModel().endUpdate();
+          }
+          emitSelection();
+        });
+        return;
+      case "flip-v":
+        exec(() => {
+          graph.getDataModel().beginUpdate();
+          try {
+            for (const c of graph.getSelectionCells().filter((x) => x.isVertex())) {
+              const st = c.getStyle() ?? {};
+              graph.getDataModel().setStyle(c, { ...st, flipV: !st.flipV });
+            }
+          } finally {
+            graph.getDataModel().endUpdate();
+          }
+          emitSelection();
+        });
+        return;
+      case "autosize":
+        exec(() => {
+          graph.getDataModel().beginUpdate();
+          try {
+            for (const c of graph.getSelectionCells().filter((x) => x.isVertex())) {
+              graph.updateCellSize(c, true);
+            }
+          } finally {
+            graph.getDataModel().endUpdate();
+          }
+          emitSelection();
+        });
+        return;
+      case "group":
+        try {
+          const verts = graph.getSelectionCells().filter((c) => c.isVertex());
+          if (verts.length >= 2) {
+            const grp = graph.groupCells(null as unknown as Cell, 8, verts);
+            if (grp) graph.setSelectionCell(grp);
+            onDirty?.();
+          }
+        } catch {
+          /* ignore */
+        }
+        return;
+      case "ungroup":
+        try {
+          const cells = graph.ungroupCells(graph.getSelectionCells());
+          if (cells?.length) graph.setSelectionCells(cells);
+          onDirty?.();
+        } catch {
+          /* ignore */
+        }
+        return;
+      case "remove-from-group":
+        try {
+          graph.removeCellsFromParent(graph.getSelectionCells());
+          onDirty?.();
+        } catch {
+          /* ignore */
+        }
+        return;
+      case "lock-toggle": {
+        const cells = graph.getSelectionCells();
+        const curLocked =
+          cells[0] &&
+          String((cells[0].getStyle() as Record<string, unknown> | undefined)?.diagramLocked) === "1";
+        const nextLocked = !curLocked;
+        exec(() => {
+          graph.getDataModel().beginUpdate();
+          try {
+            for (const c of cells) {
+              graph.getDataModel().setStyle(c, {
+                ...(c.getStyle() ?? {}),
+                diagramLocked: nextLocked ? "1" : "0",
+                movable: !nextLocked,
+                resizable: !nextLocked,
+                bendable: !nextLocked,
+                editable: !nextLocked,
+              } as CellStyle);
+              c.setConnectable(!nextLocked);
+            }
+          } finally {
+            graph.getDataModel().endUpdate();
+          }
+          emitSelection();
+        });
+        return;
+      }
+      case "clear-waypoints":
+        exec(() => {
+          graph.getDataModel().beginUpdate();
+          try {
+            for (const e of graph.getSelectionCells().filter((x) => x.isEdge())) {
+              const g = e.getGeometry()?.clone();
+              if (g) {
+                g.points = [];
+                graph.getDataModel().setGeometry(e, g);
+              }
+            }
+          } finally {
+            graph.getDataModel().endUpdate();
+          }
+        });
+        return;
+      case "reverse-edge":
+        exec(() => {
+          graph.getDataModel().beginUpdate();
+          try {
+            for (const e of graph.getSelectionCells().filter((x) => x.isEdge())) {
+              const s = e.getTerminal(true);
+              const t = e.getTerminal(false);
+              if (s && t) {
+                graph.getDataModel().setTerminal(e, t, true);
+                graph.getDataModel().setTerminal(e, s, false);
+              }
+            }
+          } finally {
+            graph.getDataModel().endUpdate();
+          }
+        });
+        return;
+      case "edge-orthogonal":
+      case "edge-straight":
+      case "edge-curved":
+      case "edge-elbow":
+      case "edge-er": {
+        const esMap: Record<string, Partial<CellStyle>> = {
+          "edge-orthogonal": { edgeStyle: "orthogonalEdgeStyle", curved: false },
+          "edge-straight": { edgeStyle: "none", curved: false },
+          "edge-curved": { edgeStyle: "orthogonalEdgeStyle", curved: true },
+          "edge-elbow": { edgeStyle: "elbowEdgeStyle", curved: false },
+          "edge-er": { edgeStyle: "entityRelationEdgeStyle", curved: false },
+        };
+        const patch = esMap[action]!;
+        exec(() => {
+          graph.getDataModel().beginUpdate();
+          try {
+            for (const e of graph.getSelectionCells().filter((x) => x.isEdge())) {
+              graph.getDataModel().setStyle(e, { ...(e.getStyle() ?? {}), ...patch });
+            }
+          } finally {
+            graph.getDataModel().endUpdate();
+          }
+          emitSelection();
+        });
+        return;
+      }
+      case "insert-rect":
+      case "insert-ellipse":
+      case "insert-diamond":
+      case "insert-text":
+      case "insert-sticky":
+      case "insert-container": {
+        const shapeMap: Record<string, ShapeDef> = {
+          "insert-rect": resolveShapeDef("rectangle"),
+          "insert-ellipse": resolveShapeDef("ellipse"),
+          "insert-diamond": resolveShapeDef("diamond"),
+          "insert-text": resolveShapeDef("text"),
+          "insert-sticky": resolveShapeDef("stickyNote"),
+          "insert-container": resolveShapeDef("swimlane"),
+        };
+        const def = shapeMap[action]!;
+        const gx = target.kind === "canvas" ? target.graphX : 120;
+        const gy = target.kind === "canvas" ? target.graphY : 120;
+        const w = def.w ?? 120;
+        const h = def.h ?? 60;
+        const style = buildVertexStyleFromDef(def, settingsRef.current, defaultVertexStyleRef.current);
+        const cell = graph.insertVertex({
+          parent: graph.getDefaultParent(),
+          id: crypto.randomUUID(),
+          value: def.defaultLabel ?? (def.shape === "text" ? "Text" : ""),
+          position: [snapToGrid(gx - w / 2, graph.getGridSize()), snapToGrid(gy - h / 2, graph.getGridSize())],
+          size: [w, h],
+          style,
+        });
+        graph.setSelectionCell(cell);
+        onDirty?.();
+        return;
+      }
+      default:
+        onCanvasActionRef.current?.(action);
+    }
+  };
 
   return (
     <div
       ref={rootRef}
-      className={cn("diagram-canvas-root relative h-full w-full overflow-auto bg-[#e5e7eb]", className)}
+      className={cn(
+        "diagram-canvas-root relative h-full w-full overflow-auto",
+        isDarkAppearance ? "bg-[#1e2430]" : "bg-[#e5e7eb]",
+        className
+      )}
+      onMouseMove={(e) => {
+        if (!settings?.ruler || !rootRef.current) return;
+        const r = rootRef.current.getBoundingClientRect();
+        setRulerCursor({ x: e.clientX - r.left, y: e.clientY - r.top });
+      }}
+      onMouseLeave={() => setRulerCursor(null)}
+      onContextMenu={(e) => {
+        if (readOnlyRef.current) return;
+        const graph = graphRef.current;
+        const host = hostRef.current;
+        if (!graph || !host) return;
+        e.preventDefault();
+        const pt = clientToGraph(graph, host, e.clientX, e.clientY);
+        const cell = graph.getCellAt(pt.x, pt.y);
+        if (cell) {
+          if (!graph.isCellSelected(cell)) {
+            graph.setSelectionCell(cell);
+          }
+          const locked =
+            String((cell.getStyle() as Record<string, unknown> | undefined)?.diagramLocked) === "1";
+          if (cell.isEdge()) {
+            setContextTarget({
+              kind: "edge",
+              clientX: e.clientX,
+              clientY: e.clientY,
+              cellId: cell.getId() || "",
+              locked,
+            });
+          } else {
+            setContextTarget({
+              kind: "vertex",
+              clientX: e.clientX,
+              clientY: e.clientY,
+              cellId: cell.getId() || "",
+              locked,
+            });
+          }
+        } else {
+          setContextTarget({
+            kind: "canvas",
+            clientX: e.clientX,
+            clientY: e.clientY,
+            graphX: pt.x,
+            graphY: pt.y,
+          });
+        }
+      }}
     >
+      {/* Hidden SVG filter for draw.io Sketch (hand-drawn) effect */}
+      <svg className="pointer-events-none absolute h-0 w-0 overflow-hidden" aria-hidden>
+        <defs>
+          <filter id="diagram-sketch-filter" x="-8%" y="-8%" width="116%" height="116%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" result="noise" seed="7" />
+            <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.2" xChannelSelector="R" yChannelSelector="G" />
+          </filter>
+        </defs>
+      </svg>
+
+      <CanvasRulers
+        visible={Boolean(settings?.ruler)}
+        scale={rulerState.scale}
+        translateX={rulerState.tx}
+        translateY={rulerState.ty}
+        units={settings?.units ?? "pt"}
+        cursor={rulerCursor}
+        width={rulerState.w}
+        height={rulerState.h}
+      />
+
       <div
         ref={paperRef}
         className="pointer-events-none absolute left-0 top-0 z-0 shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_8px_24px_rgba(0,0,0,0.08)]"
@@ -2552,7 +3485,7 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
           backgroundImage:
             settings?.grid === false
               ? "none"
-              : `linear-gradient(#cfe2f5 1px, transparent 1px), linear-gradient(90deg, #cfe2f5 1px, transparent 1px)`,
+              : `linear-gradient(${settings?.gridColor ?? "#e2e8f0"} 1px, transparent 1px), linear-gradient(90deg, ${settings?.gridColor ?? "#e2e8f0"} 1px, transparent 1px)`,
           backgroundSize: `${settings?.gridSize ?? 10}px ${settings?.gridSize ?? 10}px`,
           display: settings?.pageView === false ? "none" : "block",
         }}
@@ -2635,7 +3568,11 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
                 onMouseEnter={() => setPaletteDir(dir)}
                 onClick={(e) => {
                   e.stopPropagation();
-                  setPaletteDir(dir);
+                  // Direct click on directional arrow clones & connects current shape (draw.io behavior)
+                  const graph = graphRef.current;
+                  const src = graph?.getDataModel().getCell(hoverUi.cellId);
+                  const shape = String(src?.getStyle()?.shape ?? "rectangle");
+                  insertConnected(hoverUi.cellId, dir, shape);
                 }}
               >
                 {dir === "n" ? "▲" : dir === "s" ? "▼" : dir === "e" ? "▶" : "◀"}
@@ -2688,9 +3625,23 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, Props>(function Dia
         </div>
       )}
 
+      <CanvasContextMenu
+        target={contextTarget}
+        hasCopiedStyle={Boolean(copiedStyleRef.current)}
+        onAction={handleContextAction}
+        onClose={() => setContextTarget(null)}
+      />
+
       <style>{`
         .diagram-canvas-root .mxGraph { background: transparent !important; }
         .diagram-canvas-root svg { background: transparent; }
+        @keyframes diagramFlowDash {
+          to { stroke-dashoffset: -24; }
+        }
+        .diagram-canvas-root .diagram-flow-edge path {
+          stroke-dasharray: 8 4 !important;
+          animation: diagramFlowDash 0.8s linear infinite;
+        }
       `}</style>
 
       <Dialog
