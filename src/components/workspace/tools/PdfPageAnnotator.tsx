@@ -1,5 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { loadPdfDocument, renderPageToCanvas, type PDFDocumentProxy } from "@/lib/pdf";
+import {
+  loadPdfDocument,
+  renderPageToCanvas,
+  type PDFDocumentProxy,
+  type RenderTask,
+} from "@/lib/pdf";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
@@ -163,7 +168,7 @@ const PageCanvas: React.FC<{
 
   useEffect(() => {
     let cancelled = false;
-    let task: { cancel: () => void } | null = null;
+    let task: RenderTask | null = null;
 
     (async () => {
       const page = await pdf.getPage(pageNum);
