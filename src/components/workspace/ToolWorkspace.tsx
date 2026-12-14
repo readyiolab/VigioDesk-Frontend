@@ -213,13 +213,14 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
   const [cropMarginBottom, setCropMarginBottom] = useState("36");
   const [cropMarginLeft, setCropMarginLeft] = useState("36");
   const [cropPages, setCropPages] = useState("");
-  const [redactRegions, setRedactRegions] = useState<RedactRegionDraft[]>([
-    { page: "1", x: "0.1", y: "0.1", width: "0.35", height: "0.06" },
-  ]);
+  const [redactRegions, setRedactRegions] = useState<RedactRegionDraft[]>([]);
   const [editStamps, setEditStamps] = useState<EditStampDraft[]>([
-    { page: "1", x: "0.1", y: "0.1", text: "Approved", fontSize: "14", color: "#111827" },
+    { page: "1", x: "0.1", y: "0.1", text: "Approved", fontSize: "14", color: "#111827", type: "text" },
   ]);
-  const [formFields, setFormFields] = useState<{ name: string; type: string }[]>([]);
+  const [editImageFile, setEditImageFile] = useState<File | null>(null);
+  const [formFields, setFormFields] = useState<{ name: string; type: string; options?: string[] }[]>(
+    []
+  );
   const [formValues, setFormValues] = useState<Record<string, string>>({});
   const [detectingForms, setDetectingForms] = useState(false);
   const [htmlUrl, setHtmlUrl] = useState("");
@@ -261,7 +262,9 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
   const effectiveAccept = useMemo(() => {
     if (!tool) return "";
     if (toolId === "officeConvert") {
-      return officeDirection === "from-pdf" ? ".pdf" : ".docx,.pptx,.xlsx";
+      return officeDirection === "from-pdf"
+        ? ".pdf"
+        : ".docx,.pptx,.xlsx,.doc,.ppt,.xls,.odt,.odp,.ods";
     }
     return tool.accept;
   }, [tool, toolId, officeDirection]);
@@ -272,11 +275,14 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
 
   // Live iframe preview for a single PDF when the tool isn't rotate/watermark
   // (those keep canvas thumbs so we can overlay transforms / ghost text).
+  // Redact / Edit use an interactive pdf.js annotator in the settings pane.
   const useIframePreview =
     fileUpload.files.length === 1 &&
     !!firstFile?.name.toLowerCase().endsWith(".pdf") &&
     toolId !== "rotate" &&
-    toolId !== "watermark";
+    toolId !== "watermark" &&
+    toolId !== "redact" &&
+    toolId !== "editPdf";
 
   useEffect(() => {
     if (!useIframePreview || !firstFile) {
@@ -392,13 +398,15 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
       case "editPdf":
         return {
           stamps: editStamps.map((s) => ({
-            type: "text" as const,
+            type: (s.type === "image" ? "image" : "text") as "text" | "image",
             page: parseInt(s.page, 10) || 1,
             x: parseFloat(s.x) || 0,
             y: parseFloat(s.y) || 0,
             text: s.text,
             fontSize: parseInt(s.fontSize, 10) || 14,
             color: s.color || "#111827",
+            width: s.width ? parseFloat(s.width) : undefined,
+            height: s.height ? parseFloat(s.height) : undefined,
           })),
         };
       case "fillPdf": {
@@ -457,8 +465,10 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
       }
       if (toolId === "officeConvert" && officeDirection === "to-pdf") {
         const name = fileUpload.files[0]?.name.toLowerCase() || "";
-        if (!/\.(docx|pptx|xlsx)$/.test(name)) {
-          toast.error("Office → PDF requires a .docx, .pptx, or .xlsx file.");
+        if (!/\.(docx|pptx|xlsx|doc|ppt|xls|odt|odp|ods)$/.test(name)) {
+          toast.error(
+            "Office → PDF requires a Word, Excel, or PowerPoint file (.docx, .xlsx, .pptx, or legacy .doc / .xls / .ppt)."
+          );
           return;
         }
       }
@@ -476,6 +486,21 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
         toast.error("Detect form fields first.");
         return;
       }
+      if (toolId === "redact" && redactRegions.length === 0) {
+        toast.error("Search for text or draw at least one redaction box.");
+        return;
+      }
+      if (toolId === "editPdf") {
+        const hasImageStamp = editStamps.some((s) => s.type === "image");
+        if (hasImageStamp && !editImageFile) {
+          toast.error("Choose an image for the image stamp.");
+          return;
+        }
+        if (!editStamps.some((s) => (s.type === "image" ? true : s.text.trim()))) {
+          toast.error("Add stamp text or an image before running.");
+          return;
+        }
+      }
 
       jobProcessor.reset();
       let uploadedKeys: string[] = [];
@@ -484,6 +509,10 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
       }
       if (toolId === "watermark" && watermarkMode === "image" && watermarkImageFile) {
         const imageKey = await apiService.uploadFileDirect(watermarkImageFile);
+        uploadedKeys.push(imageKey);
+      }
+      if (toolId === "editPdf" && editImageFile && editStamps.some((s) => s.type === "image")) {
+        const imageKey = await apiService.uploadFileDirect(editImageFile);
         uploadedKeys.push(imageKey);
       }
 
@@ -537,7 +566,9 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
       }
       setFormValues(next);
       if (!result.fields.length) {
-        toast.error("No fillable AcroForm fields found in this PDF.");
+        toast.error(
+          "No fillable form fields found. This PDF is flat or scanned — use OCR or a fillable AcroForm PDF."
+        );
       } else {
         toast.success(`Found ${result.fields.length} form field(s).`);
       }
@@ -625,16 +656,17 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
   // (done/failed already returned above; step is narrowed to in-progress states.)
   if (toolId === "htmlToPdf") {
     return (
-      <div className="mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-center px-4 py-10 animate-fade-in-up">
-        <div className="mb-6 text-center">
-          <div className={cn("mb-4 inline-flex h-14 w-14 items-center justify-center rounded-2xl", tool.accent)}>
-            <Icon className={cn("h-7 w-7", tool.accentText)} />
+      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 py-8 animate-fade-in-up">
+        <div className="mb-6 text-center sm:text-left">
+          <div className="mb-3 flex flex-col items-center gap-3 sm:flex-row sm:items-start">
+            <div className={cn("inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl", tool.accent)}>
+              <Icon className={cn("h-6 w-6", tool.accentText)} />
+            </div>
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">{tool.name}</h1>
+              <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{tool.desc}</p>
+            </div>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">{tool.name}</h1>
-          <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{tool.desc}</p>
-          <p className="mt-3 text-xs font-medium text-muted-foreground/80">
-            Paste a page link or HTML to get started
-          </p>
         </div>
 
         <div className="w-full rounded-2xl border border-border bg-card p-5 shadow-sm">
@@ -1145,6 +1177,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
                 <RedactSettings
                   regions={redactRegions}
                   onChange={setRedactRegions}
+                  file={firstFile ?? null}
                   disabled={isProcessing}
                 />
               )}
@@ -1152,6 +1185,9 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({ toolId }) => {
                 <EditPdfSettings
                   stamps={editStamps}
                   onChange={setEditStamps}
+                  file={firstFile ?? null}
+                  imageFile={editImageFile}
+                  onImageFileChange={setEditImageFile}
                   disabled={isProcessing}
                 />
               )}

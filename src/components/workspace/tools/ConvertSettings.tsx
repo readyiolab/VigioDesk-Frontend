@@ -170,7 +170,8 @@ export const ConvertSettings: React.FC<ConvertSettingsProps> = ({
         ) : (
           <div className="rounded-xl border bg-muted/50 p-4">
             <p className="text-xs text-muted-foreground leading-relaxed">
-              Upload a Word (.docx), Excel (.xlsx), or PowerPoint (.pptx) file to convert it into a PDF.
+              Upload Word, Excel, or PowerPoint (.docx, .xlsx, .pptx, or legacy .doc / .xls / .ppt;
+              ODF .odt / .ods / .odp also work). Conversion uses LibreOffice on the server.
             </p>
           </div>
         )}

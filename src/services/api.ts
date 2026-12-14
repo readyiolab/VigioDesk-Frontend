@@ -379,7 +379,10 @@ export const apiService = {
     apiFetch("/jobs/detect-form-fields", {
       method: "POST",
       body: JSON.stringify({ fileKey }),
-    }) as Promise<{ fields: { name: string; type: string }[]; pageCount: number }>,
+    }) as Promise<{
+      fields: { name: string; type: string; options?: string[] }[];
+      pageCount: number;
+    }>,
 
   listWorkflows: () =>
     apiFetch("/workflows", { method: "GET" }) as Promise<{

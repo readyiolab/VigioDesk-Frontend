@@ -251,7 +251,7 @@ export const TOOLS: ToolConfig[] = [
     accent: "bg-teal-50 dark:bg-teal-950/30",
     accentText: "text-teal-500",
     gradient: "from-teal-500/10 to-teal-500/5",
-    accept: ".pdf,.docx,.pptx,.xlsx",
+    accept: ".pdf,.docx,.pptx,.xlsx,.doc,.ppt,.xls,.odt,.odp,.ods",
     multiple: false,
     categories: ["All", "Convert PDF"],
   },
@@ -294,7 +294,7 @@ export const TOOLS: ToolConfig[] = [
   {
     id: "redact",
     name: "Redact PDF",
-    desc: "Permanently cover sensitive areas with black boxes before sharing.",
+    desc: "Search any text and cover matches with black boxes, or draw boxes by hand.",
     icon: Square,
     accent: "bg-stone-100 dark:bg-stone-900/40",
     accentText: "text-stone-700 dark:text-stone-300",
@@ -306,7 +306,7 @@ export const TOOLS: ToolConfig[] = [
   {
     id: "editPdf",
     name: "Edit PDF",
-    desc: "Stamp text onto pages — labels, notes, and simple annotations.",
+    desc: "Click to place text or image stamps on pages — labels, notes, and simple annotations.",
     icon: PenLine,
     accent: "bg-indigo-50 dark:bg-indigo-950/30",
     accentText: "text-indigo-500",
@@ -385,7 +385,7 @@ export const TOOLS: ToolConfig[] = [
     gradient: "from-yellow-500/10 to-yellow-500/5",
     accept: ".pdf",
     multiple: false,
-    categories: ["All", "Optimize PDF"],
+    categories: ["All", "Repair PDF"],
   },
   {
     id: "scanToPdf",
@@ -395,7 +395,8 @@ export const TOOLS: ToolConfig[] = [
     accent: "bg-sky-50 dark:bg-sky-950/30",
     accentText: "text-sky-600",
     gradient: "from-sky-500/10 to-sky-500/5",
-    accept: "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp",
+    accept:
+      "image/jpeg,image/png,image/webp,image/tiff,.jpg,.jpeg,.png,.webp,.tif,.tiff",
     multiple: true,
     categories: ["All", "Convert PDF"],
   },
@@ -431,6 +432,7 @@ export const TOOL_CATEGORIES = [
   "All",
   "Organize PDF",
   "Optimize PDF",
+  "Repair PDF",
   "Convert PDF",
   "Edit PDF",
   "PDF Security",
@@ -448,6 +450,15 @@ const TOOL_ID_ALIASES: Record<string, string> = {
   "edit-pdf": "editPdf",
   "fill-pdf": "fillPdf",
   forms: "fillPdf",
+  optimize: "compress",
+  "optimize-pdf": "compress",
+  "html-to-pdf": "htmlToPdf",
+  "pdf-to-markdown": "pdfToMarkdown",
+  "pdf-to-pdfa": "pdfa",
+  "pdfa": "pdfa",
+  "scan-to-pdf": "scanToPdf",
+  "compare-pdf": "compare",
+  "repair-pdf": "repair",
 };
 
 export function getToolById(id: string): ToolConfig | undefined {

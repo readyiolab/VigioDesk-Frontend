@@ -4,23 +4,28 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
+/** Steps that can run with sensible defaults (no empty required options). */
 const STEP_TOOLS = [
-  "compress",
-  "rotate",
-  "watermark",
-  "pageNumbers",
-  "organize",
-  "crop",
-  "redact",
-  "ocr",
-  "protect",
-  "unlock",
-  "pdfa",
-  "repair",
-  "pdfToMarkdown",
+  { id: "compress", label: "Compress", options: { quality: "medium" } },
+  { id: "rotate", label: "Rotate", options: { angle: 90 } },
+  { id: "pageNumbers", label: "Page numbers", options: { position: "bottom-center", startAt: 1 } },
+  { id: "ocr", label: "OCR", options: { languages: ["eng"] } },
+  { id: "repair", label: "Repair", options: { force: false } },
+  { id: "pdfa", label: "PDF/A", options: { level: "2b" } },
+  { id: "pdfToMarkdown", label: "PDF to Markdown", options: { structured: true } },
+  {
+    id: "watermark",
+    label: "Watermark",
+    options: { text: "CONFIDENTIAL", opacity: 0.3, fontSize: 48, position: "center" },
+  },
 ] as const;
 
 export type WorkflowStepDraft = { tool: string; options: Record<string, any> };
+
+function defaultsFor(toolId: string): Record<string, any> {
+  const found = STEP_TOOLS.find((t) => t.id === toolId);
+  return found ? { ...found.options } : {};
+}
 
 interface WorkflowSettingsProps {
   name: string;
@@ -48,6 +53,11 @@ export const WorkflowSettings: React.FC<WorkflowSettingsProps> = ({
   disabled,
 }) => (
   <div className="space-y-4">
+    <p className="text-[11px] text-muted-foreground leading-relaxed">
+      Chain tools that work with default settings. Steps that need custom page lists, passwords, or
+      redaction boxes are not listed here — run those from their own workspace tools.
+    </p>
+
     {saved.length > 0 && (
       <div className="space-y-2">
         <Label className="text-xs font-semibold text-muted-foreground">Saved workflows</Label>
@@ -101,16 +111,25 @@ export const WorkflowSettings: React.FC<WorkflowSettingsProps> = ({
           <select
             value={step.tool}
             disabled={disabled}
-            onChange={(e) =>
-              onStepsChange(steps.map((s, idx) => (idx === i ? { ...s, tool: e.target.value } : s)))
-            }
+            onChange={(e) => {
+              const tool = e.target.value;
+              onStepsChange(
+                steps.map((s, idx) =>
+                  idx === i ? { tool, options: defaultsFor(tool) } : s
+                )
+              );
+            }}
             className="h-9 flex-1 rounded-xl border bg-background px-2 text-xs"
           >
             {STEP_TOOLS.map((t) => (
-              <option key={t} value={t}>
-                {t}
+              <option key={t.id} value={t.id}>
+                {t.label}
               </option>
             ))}
+            {/* Keep unknown saved tools selectable so loading old workflows does not blank */}
+            {!STEP_TOOLS.some((t) => t.id === step.tool) && step.tool && (
+              <option value={step.tool}>{step.tool} (unsupported)</option>
+            )}
           </select>
           <Button
             type="button"
@@ -128,7 +147,9 @@ export const WorkflowSettings: React.FC<WorkflowSettingsProps> = ({
         size="sm"
         variant="outline"
         disabled={disabled || steps.length >= 8}
-        onClick={() => onStepsChange([...steps, { tool: "compress", options: { quality: "medium" } }])}
+        onClick={() =>
+          onStepsChange([...steps, { tool: "compress", options: defaultsFor("compress") }])
+        }
       >
         Add step
       </Button>
